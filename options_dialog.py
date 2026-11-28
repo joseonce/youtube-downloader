@@ -60,16 +60,16 @@ class OptionsDialog(wx.Dialog):
         row_fmt = wx.BoxSizer(wx.HORIZONTAL)
         lbl_fmt = wx.StaticText(box_format, label="&Formato para descargas:")
         row_fmt.Add(lbl_fmt, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
-        self.formatos = [
-            "Vídeo (Mejor calidad MP4)",
-            "Audio MP3 (192 kbps - Estándar)",
-            "Audio MP3 (320 kbps - Alta fidelidad)",
-            "Audio M4A (Original AAC)",
-            "Audio FLAC (Sin pérdida)",
-            "Audio WAV (PCM sin comprimir)"
-        ]
+        from config_manager import FORMATOS_TODOS
+        self.formatos_keys = [f[0] for f in FORMATOS_TODOS]
+        self.formatos = [f[1] for f in FORMATOS_TODOS]
         self.choice_formato = wx.Choice(box_format, choices=self.formatos)
-        self.choice_formato.SetSelection(min(self.config.get('formato_idx', 0), len(self.formatos) - 1))
+        cur_k = self.config.get('formato_key')
+        if cur_k and cur_k in self.formatos_keys:
+            sel_idx = self.formatos_keys.index(cur_k)
+        else:
+            sel_idx = min(self.config.get('formato_idx', 0), len(self.formatos) - 1)
+        self.choice_formato.SetSelection(sel_idx)
         row_fmt.Add(self.choice_formato, 1, wx.ALIGN_CENTER_VERTICAL)
         sizer_format.Add(row_fmt, 0, wx.EXPAND | wx.ALL, 8)
         
@@ -354,7 +354,10 @@ class OptionsDialog(wx.Dialog):
         path = self.txt_destino.GetValue().strip()
         if path:
             self.config['destino_dir'] = path
-        self.config['formato_idx'] = self.choice_formato.GetSelection()
+        sel_fmt = self.choice_formato.GetSelection()
+        self.config['formato_idx'] = sel_fmt
+        if hasattr(self, 'formatos_keys') and 0 <= sel_fmt < len(self.formatos_keys):
+            self.config['formato_key'] = self.formatos_keys[sel_fmt]
         if hasattr(self, 'radio_caratula'):
             sel_caratula = self.radio_caratula.GetSelection()
             if 0 <= sel_caratula < len(self.modos_caratula_keys):

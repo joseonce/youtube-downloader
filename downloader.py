@@ -146,20 +146,24 @@ class YouTubeDownloader(YouTubeSearchMixin):
                         base_args.extend(["--ffmpeg-location", ffmpeg_dir])
 
                     if formato == 'audio_mp3_192':
-                        fmt_args = ["-x", "--audio-format", "mp3", "--audio-quality", "192K"]
+                        fmt_args = ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "192K"]
                     elif formato == 'audio_mp3_320':
-                        fmt_args = ["-x", "--audio-format", "mp3", "--audio-quality", "320K"]
+                        fmt_args = ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "320K"]
                     elif formato == 'audio_m4a':
-                        fmt_args = ["-x", "--audio-format", "m4a"]
+                        fmt_args = ["-f", "bestaudio/best", "-x", "--audio-format", "m4a"]
                     elif formato == 'audio_flac':
-                        fmt_args = ["-x", "--audio-format", "flac"]
+                        fmt_args = ["-f", "bestaudio/best", "-x", "--audio-format", "flac"]
                     elif formato == 'audio_wav':
-                        fmt_args = ["-x", "--audio-format", "wav"]
+                        fmt_args = ["-f", "bestaudio/best", "-x", "--audio-format", "wav"]
+                    elif formato in ('audio_original', 'original'):
+                        fmt_args = ["-f", "bestaudio/best", "-x", "--audio-format", "best"]
+                    elif formato == 'video_original':
+                        fmt_args = ["-f", "bestvideo+bestaudio/best"]
                     else:  # video_best
                         fmt_args = ["-f", "bestvideo+bestaudio/best", "--merge-output-format", "mp4"]
 
                     # Metadatos y carátula para formatos de audio y YouTube Music
-                    if formato != 'video_best':
+                    if formato not in ('video_best', 'video_original'):
                         fmt_args.append("--embed-metadata")
                         caratula_modo = (getattr(self, 'config', {}) or {}).get('caratula_modo', 'incrustada')
                         if caratula_modo == 'incrustada':
@@ -388,6 +392,18 @@ class YouTubeDownloader(YouTubeSearchMixin):
                             'preferredcodec': 'wav',
                         }],
                     })
+                elif formato in ('audio_original', 'original'):
+                    ydl_opts.update({
+                        'format': 'bestaudio/best',
+                        'postprocessors': [{
+                            'key': 'FFmpegExtractAudio',
+                            'preferredcodec': 'best',
+                        }],
+                    })
+                elif formato == 'video_original':
+                    ydl_opts.update({
+                        'format': 'bestvideo+bestaudio/best',
+                    })
                 else:  # 'video_best'
                     ydl_opts.update({
                         'format': 'bestvideo+bestaudio/best',
@@ -395,7 +411,7 @@ class YouTubeDownloader(YouTubeSearchMixin):
                     })
 
                 # Metadatos y carátula para formatos de audio
-                if formato != 'video_best':
+                if formato not in ('video_best', 'video_original'):
                     postprocs = ydl_opts.setdefault('postprocessors', [])
                     postprocs.append({'key': 'FFmpegMetadata'})
                     caratula_modo = (getattr(self, 'config', {}) or {}).get('caratula_modo', 'incrustada')
@@ -427,9 +443,18 @@ class YouTubeDownloader(YouTubeSearchMixin):
                     raise
 
                 titulo = limpiar_extension_titulo(info.get('title', 'Vídeo'))
-                ext = 'mp3' if 'mp3' in formato else ('m4a' if 'm4a' in formato else ('flac' if 'flac' in formato else ('wav' if 'wav' in formato else 'mp4')))
-                nombre_archivo = f"{titulo}.{ext}"
-                ruta_completa = os.path.join(destino, nombre_archivo)
+                req_downloads = info.get('requested_downloads')
+                detected_filepath = req_downloads[0].get('filepath') if req_downloads and isinstance(req_downloads, list) and req_downloads[0].get('filepath') else None
+                if detected_filepath and os.path.exists(detected_filepath):
+                    ruta_completa = detected_filepath
+                else:
+                    ext = info.get('ext')
+                    if not ext or (ext == 'webm' and 'audio' in formato):
+                        ext = 'opus'
+                    if not ext:
+                        ext = 'mp3' if 'mp3' in formato else ('m4a' if 'm4a' in formato else ('flac' if 'flac' in formato else ('wav' if 'wav' in formato else 'mp4')))
+                    nombre_archivo = f"{titulo}.{ext}"
+                    ruta_completa = os.path.join(destino, nombre_archivo)
                 try:
                     if os.path.exists(destino):
                         for fname in os.listdir(destino):

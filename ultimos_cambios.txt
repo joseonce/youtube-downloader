@@ -1,4 +1,26 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.5)
+Fecha: 28 de Noviembre de 2026
+========================================================================
+
+NOVEDADES Y MEJORAS EN LA VERSIÓN 1.6.5:
+
+1. Descarga en Formato Original (Audio y Vídeo):
+   - Opción "Audio (Formato original)" que extrae directamente el stream de máxima
+     calidad nativo de YouTube / YouTube Music (Opus a ~160 kbps o AAC a 128 kbps)
+     sin transcodificar, con cero pérdida de calidad acústica y empaquetado directo
+     con carátula y etiquetas ID3/Vorbis.
+   - Opción "Vídeo (Formato original)" para descargar la mejor combinación de vídeo
+     y audio nativa sin conversiones forzadas.
+   - Disponible en la barra de formatos de búsqueda y en Preferencias (Ctrl+O)
+     como formato predeterminado.
+
+2. Robustecimiento del Sistema de Actualizaciones:
+   - Entrecomillado seguro en el script transaccional de relevo para carpetas
+     con espacios y acentos.
+   - Confirmación multicanal de arranque que evita bucles y reversiones indebidas.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.4)
 Fecha: 11 de Noviembre de 2026
 ========================================================================

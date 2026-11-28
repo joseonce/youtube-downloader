@@ -316,8 +316,20 @@ class MainLifecycleMixin:
             accessibility.set_modo_locuciones(self.config.get('modo_locuciones', 'auto'))
             self.destino_dir = self.config.get('destino_dir', self.destino_dir)
             
-            saved_fmt = min(self.config.get('formato_idx', 0), self.choice_formato.GetCount() - 1)
-            self.choice_formato.SetSelection(saved_fmt)
+            target_key = self.config.get('formato_key', '')
+            if target_key:
+                from config_manager import FORMATOS_TODOS, FORMATOS_SOLO_AUDIO
+                choices_tuples = FORMATOS_SOLO_AUDIO if self.choice_formato.GetCount() == len(FORMATOS_SOLO_AUDIO) else FORMATOS_TODOS
+                found_idx = next((i for i, (k, _) in enumerate(choices_tuples) if k == target_key), -1)
+                if found_idx >= 0:
+                    self.choice_formato.SetSelection(found_idx)
+                    self._current_format_key = target_key
+                else:
+                    saved_fmt = min(self.config.get('formato_idx', 0), self.choice_formato.GetCount() - 1)
+                    self.choice_formato.SetSelection(saved_fmt)
+            else:
+                saved_fmt = min(self.config.get('formato_idx', 0), self.choice_formato.GetCount() - 1)
+                self.choice_formato.SetSelection(saved_fmt)
             
             self.set_status("Opciones y preferencias actualizadas.", field=0, announce=True)
         dlg.Destroy()
@@ -363,8 +375,8 @@ class MainLifecycleMixin:
                 cur_key = FORMATOS_TODOS[sel_idx][0] if 0 <= sel_idx < len(FORMATOS_TODOS) else 'video_best'
 
         if solo_audio:
-            # En modo YouTube Music, si estaba en MP4 (o no había audio), predeterminar MP3 320
-            target_key = 'audio_mp3_320' if cur_key == 'video_best' else cur_key
+            # En modo YouTube Music, si estaba en vídeo (video_best o video_original), predeterminar MP3 320
+            target_key = 'audio_mp3_320' if cur_key in ('video_best', 'video_original') else cur_key
             choices = [f[1] for f in FORMATOS_SOLO_AUDIO]
             self.choice_formato.Set(choices)
             sel_idx = 1  # 1 es audio_mp3_320 en FORMATOS_SOLO_AUDIO

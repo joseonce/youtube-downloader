@@ -1,10 +1,13 @@
 {
-  "version": "1.6.4",
+  "version": "1.6.5",
   "name": "Descargador de YouTube",
-  "date": "2026-11-11",
+  "date": "2026-11-28",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
   "fallback_url": "https://buscaapps.com/youtube/YouTubeDownloader.zip",
   "changelog": [
+    "v1.6.5: Descarga en formato original para YouTube y YouTube Music (Opus nativo/AAC en audio y VP9/AV1 en vídeo sin transcodificación ni pérdidas).",
+    "v1.6.5: Selector de Formato Original integrado tanto en la ventana principal de búsqueda como en las preferencias de descarga por defecto.",
+    "v1.6.5: Robustecimiento crítico del actualizador automático con entrecomillado seguro de rutas complejas con espacios y caracteres especiales.",
     "v1.6.4: Búsqueda especializada en YouTube Music con resolución nativa completa de álbumes y repertorio íntegro de pistas.",
     "v1.6.4: Menú contextual adaptativo en YouTube Music: opciones contextuales de canciones del mismo artista, canciones del mismo álbum y copiar enlace del artista.",
     "v1.6.4: Paginación continua fluida y entrega de la cantidad exacta configurada (25 resultados) mediante gestión de continuaciones en YouTube Music.",

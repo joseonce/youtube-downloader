@@ -295,7 +295,15 @@ class MainFrame(
 
         formatos_opciones = [f[1] for f in FORMATOS_TODOS]
         self.choice_formato = wx.Choice(box_actions, choices=formatos_opciones)
-        saved_fmt = min(self.config.get('formato_idx', 0), len(formatos_opciones) - 1)
+        saved_key = self.config.get('formato_key')
+        saved_fmt = 0
+        if saved_key and any(k == saved_key for k, _ in FORMATOS_TODOS):
+            for i, (k, _) in enumerate(FORMATOS_TODOS):
+                if k == saved_key:
+                    saved_fmt = i
+                    break
+        else:
+            saved_fmt = min(self.config.get('formato_idx', 0), len(formatos_opciones) - 1)
         self.choice_formato.SetSelection(saved_fmt)
         self._current_format_key = FORMATOS_TODOS[saved_fmt][0]
         self.choice_formato.Bind(wx.EVT_CHOICE, self.on_formato_changed)
@@ -466,10 +474,17 @@ class MainFrame(
         if self.choice_formato.GetCount() == len(FORMATOS_SOLO_AUDIO):
             if 0 <= idx < len(FORMATOS_SOLO_AUDIO):
                 self._current_format_key = FORMATOS_SOLO_AUDIO[idx][0]
+                self.config['formato_key'] = FORMATOS_SOLO_AUDIO[idx][0]
+                for t_idx, (k, _) in enumerate(FORMATOS_TODOS):
+                    if k == self._current_format_key:
+                        self.config['formato_idx'] = t_idx
+                        break
+                guardar_configuracion(self.config)
         else:
             if 0 <= idx < len(FORMATOS_TODOS):
                 self._current_format_key = FORMATOS_TODOS[idx][0]
                 self.config['formato_idx'] = idx
+                self.config['formato_key'] = FORMATOS_TODOS[idx][0]
                 guardar_configuracion(self.config)
         nombre = self.choice_formato.GetString(idx)
         self.set_status(f"Formato seleccionado: {nombre}", field=0, announce=True)

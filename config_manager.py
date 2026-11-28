@@ -13,6 +13,7 @@ import webbrowser
 DEFAULT_CONFIG = {
     'destino_dir': '',
     'formato_idx': 0,
+    'formato_key': 'video_best',
     'engine_idx': 0,
     'search_type_idx': 0,
     'max_results': 25,
@@ -43,17 +44,10 @@ ENGINES_MAP = {
     3: ('bilisearch', 'Bilibili'),
 }
 
-FORMATOS_MAP = {
-    0: 'video_best',
-    1: 'audio_mp3_192',
-    2: 'audio_mp3_320',
-    3: 'audio_m4a',
-    4: 'audio_flac',
-    5: 'audio_wav',
-}
-
 FORMATOS_TODOS = [
     ('video_best', "Vídeo (Mejor calidad MP4)"),
+    ('video_original', "Vídeo (Formato original)"),
+    ('audio_original', "Audio (Formato original)"),
     ('audio_mp3_192', "Audio MP3 (192 kbps - Estándar)"),
     ('audio_mp3_320', "Audio MP3 (320 kbps - Alta fidelidad)"),
     ('audio_m4a', "Audio M4A (Original AAC)"),
@@ -62,12 +56,15 @@ FORMATOS_TODOS = [
 ]
 
 FORMATOS_SOLO_AUDIO = [
+    ('audio_original', "Audio (Formato original)"),
     ('audio_mp3_192', "Audio MP3 (192 kbps - Estándar)"),
     ('audio_mp3_320', "Audio MP3 (320 kbps - Alta fidelidad)"),
     ('audio_m4a', "Audio M4A (Original AAC)"),
     ('audio_flac', "Audio FLAC (Sin pérdida)"),
     ('audio_wav', "Audio WAV (PCM sin comprimir)"),
 ]
+
+FORMATOS_MAP = {i: f[0] for i, f in enumerate(FORMATOS_TODOS)}
 
 MODOS_CARATULA = [
     ('incrustada', "Incrustada en el archivo de audio"),
@@ -284,6 +281,27 @@ def cargar_configuracion():
 
     if not config.get('destino_dir') or not str(config['destino_dir']).strip():
         config['destino_dir'] = downloads_dir
+
+    # Sincronización y migración retrocompatible de formato_key y formato_idx
+    if 'formato_key' not in config:
+        old_map = {
+            0: 'video_best',
+            1: 'audio_mp3_192',
+            2: 'audio_mp3_320',
+            3: 'audio_m4a',
+            4: 'audio_flac',
+            5: 'audio_wav',
+        }
+        old_idx = config.get('formato_idx', 0)
+        config['formato_key'] = old_map.get(old_idx, 'video_best')
+
+    # Garantizar que formato_idx corresponda con formato_key en FORMATOS_TODOS
+    cur_k = config.get('formato_key', 'video_best')
+    for idx, (k, _) in enumerate(FORMATOS_TODOS):
+        if k == cur_k:
+            config['formato_idx'] = idx
+            break
+
     return config
 
 
@@ -291,6 +309,17 @@ def guardar_configuracion(config_dict):
     """Guarda la configuración persistente en config/config.json."""
     cfg_path = get_config_file_path()
     try:
+        # Mantener sincronizados formato_idx y formato_key
+        if 'formato_idx' in config_dict and 0 <= config_dict['formato_idx'] < len(FORMATOS_TODOS):
+            idx = config_dict['formato_idx']
+            config_dict['formato_key'] = FORMATOS_TODOS[idx][0]
+        elif 'formato_key' in config_dict:
+            cur_k = config_dict['formato_key']
+            for idx, (k, _) in enumerate(FORMATOS_TODOS):
+                if k == cur_k:
+                    config_dict['formato_idx'] = idx
+                    break
+
         with open(cfg_path, 'w', encoding='utf-8') as f:
             json.dump(config_dict, f, indent=2, ensure_ascii=False)
         return True

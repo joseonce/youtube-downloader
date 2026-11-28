@@ -548,8 +548,7 @@ class MainDownloadMixin:
             self.descargas_completadas += 1
             self.indice_cola += 1
             
-            sel_format_idx = self.choice_formato.GetSelection()
-            formato_str = FORMATOS_MAP.get(sel_format_idx, 'video_best')
+            formato_str = self.get_formato_descarga_actual()
             destino = getattr(self, 'destino_descarga_actual', self.destino_dir)
 
             if self.indice_cola < len(self.cola_descargas):
@@ -579,8 +578,7 @@ class MainDownloadMixin:
             self.ultimo_error_descarga = str(err_msg)
             self.indice_cola += 1
             
-            sel_format_idx = self.choice_formato.GetSelection()
-            formato_str = FORMATOS_MAP.get(sel_format_idx, 'video_best')
+            formato_str = self.get_formato_descarga_actual()
             destino = getattr(self, 'destino_descarga_actual', self.destino_dir)
 
             if self.indice_cola < len(self.cola_descargas):

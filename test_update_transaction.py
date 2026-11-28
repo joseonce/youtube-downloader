@@ -11,7 +11,7 @@ import zipfile
 from update_transaction import UPDATE_SCRIPT
 
 OLD_APP = "from pathlib import Path\nPath('old-started').write_text('ok')\n"
-NEW_APP = "import os\nfrom pathlib import Path\nPath(os.environ['YT_UPDATE_READY']).write_text('ready')\n"
+NEW_APP = "import os, sys\nfrom pathlib import Path\ntarget = os.environ.get('YT_UPDATE_READY')\nif not target and '--update-ready' in sys.argv:\n    target = sys.argv[sys.argv.index('--update-ready') + 1]\nif target:\n    Path(target).write_text('ready')\n"
 
 class TransactionTests(unittest.TestCase):
     def run_case(self, mode):

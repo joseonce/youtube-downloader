@@ -62,11 +62,19 @@ function Open-App([bool]$CheckReady) {
         $appArgs += @('--update-ready', $ready)
     }
     if ($c.python) {
-        $pyArgs = @($exe) + $appArgs
+        $quotedExe = if ($exe -match '\s') { "`"$exe`"" } else { $exe }
+        $pyArgs = @($quotedExe)
+        foreach ($a in $appArgs) {
+            $pyArgs += if ($a -match '\s') { "`"$a`"" } else { $a }
+        }
         $p = Start-Process -FilePath $c.python -ArgumentList $pyArgs -WorkingDirectory $target -WindowStyle Hidden -PassThru
     } else {
         if ($appArgs.Count -gt 0) {
-            $p = Start-Process -FilePath $exe -ArgumentList $appArgs -WorkingDirectory $target -PassThru
+            $quotedArgs = @()
+            foreach ($a in $appArgs) {
+                $quotedArgs += if ($a -match '\s') { "`"$a`"" } else { $a }
+            }
+            $p = Start-Process -FilePath $exe -ArgumentList $quotedArgs -WorkingDirectory $target -PassThru
         } else {
             $p = Start-Process -FilePath $exe -WorkingDirectory $target -PassThru
         }

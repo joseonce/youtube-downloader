@@ -63,8 +63,8 @@ def test_gui_init_and_selection():
         frame.choice_tipo_busqueda.SetSelection(3)
         frame.on_tipo_busqueda_changed()
         assert anuncios_tipo[-1] == "YouTube Music"
-        # Comprobar que en YouTube Music desaparece MP4 y quedan 5 formatos de audio
-        assert frame.choice_formato.GetCount() == 5
+        # Comprobar que en YouTube Music desaparece MP4 y quedan los formatos de audio
+        assert frame.choice_formato.GetCount() == 6
         for idx_fmt in range(frame.choice_formato.GetCount()):
             assert "MP4" not in frame.choice_formato.GetString(idx_fmt)
         assert frame.get_formato_descarga_actual() == "audio_mp3_320"
@@ -72,8 +72,8 @@ def test_gui_init_and_selection():
         # Volver a Vídeos y comprobar restauración de MP4 y carpeta normal
         frame.choice_tipo_busqueda.SetSelection(0)
         frame.on_tipo_busqueda_changed()
-        assert frame.choice_formato.GetCount() == 6
-        assert any("MP4" in frame.choice_formato.GetString(i) for i in range(6))
+        assert frame.choice_formato.GetCount() == 8
+        assert any("MP4" in frame.choice_formato.GetString(i) for i in range(8))
         assert not frame.get_carpeta_raiz_descarga().endswith("musica")
     # La configuración persistente no debe modificarse por cambios puntuales en la barra
     assert frame.config.get('search_type_idx', 0) == initial_saved_type

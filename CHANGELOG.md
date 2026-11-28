@@ -4,6 +4,19 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.5] - 2026-11-28
+
+### Añadido y Mejorado
+- **Descarga en Formato Original (Audio y Vídeo)**:
+  - Nueva opción *Audio (Formato original)* que extrae directamente la pista nativa de mayor calidad emitida por Google (Opus a ~160 kbps en WebM o AAC a 128 kbps en M4A) sin recodificar y con cero pérdida de compresión (*zero transcoding loss*), preservando carátula y metadatos.
+  - Nueva opción *Vídeo (Formato original)* para obtener el mejor flujo nativo directo de audio y vídeo (VP9/AV1) sin forzar remuxing.
+  - Selector de *Formato Original* accesible en la barra de búsqueda y configurable como opción por defecto en Preferencias (`Ctrl + O`).
+- **Robustecimiento del Actualizador Automático**:
+  - Corrección de delimitación y entrecomillado seguro en scripts de relevo para rutas de instalación que contienen espacios y caracteres especiales.
+  - Verificación multicanal de confirmación de arranque (`--update-ready` y variable de entorno) garantizando que nunca se produzcan bucles de reversión.
+
+---
+
 ## [1.6.4] - 2026-11-10
 
 ### Añadido y Mejorado
