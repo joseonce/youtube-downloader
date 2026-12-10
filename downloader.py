@@ -42,6 +42,7 @@ from favorites_manager import (
     obtener_favoritos,
     detectar_tipo_elemento,
     agregar_favorito,
+    reemplazar_favorito,
     crear_lista_favoritos,
     eliminar_favorito,
     es_favorito,

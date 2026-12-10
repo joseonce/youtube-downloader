@@ -267,25 +267,14 @@ def detectar_tipo_elemento(item: dict) -> str:
     return 'video'
 
 
-def agregar_favorito(video_data, nombre_lista="Principal"):
-    """Añade un vídeo, canal o playlist a la lista de favoritos indicada si no está ya presente en ella."""
-    fav_dict = cargar_favoritos()
-
-    nombre_lista = (nombre_lista or 'Principal').strip()
-    if nombre_lista not in fav_dict:
-        fav_dict[nombre_lista] = []
-
-    lista = fav_dict[nombre_lista]
+def _construir_fav_item(video_data, nombre_lista="Principal"):
+    """Normaliza un diccionario de resultado/favorito en el formato persistente."""
     vid_id = str(video_data.get('id', ''))
     vid_url = video_data.get('url', '')
-
-    if any(f.get('id') == vid_id or (vid_url and f.get('url') == vid_url) for f in lista):
-        return False
-
     tipo = detectar_tipo_elemento(video_data)
     es_musica = (tipo == 'music' or bool(video_data.get('is_music')))
 
-    fav_item = {
+    return {
         'id': vid_id,
         'title': video_data.get('title', 'Sin título'),
         'channel': video_data.get('channel', 'Desconocido'),
@@ -304,8 +293,78 @@ def agregar_favorito(video_data, nombre_lista="Principal"):
         'tipo_item': tipo,
         'list_name': nombre_lista
     }
+
+
+def agregar_favorito(video_data, nombre_lista="Principal"):
+    """Añade un vídeo, canal o playlist a la lista de favoritos indicada si no está ya presente en ella."""
+    fav_dict = cargar_favoritos()
+
+    nombre_lista = (nombre_lista or 'Principal').strip()
+    if nombre_lista not in fav_dict:
+        fav_dict[nombre_lista] = []
+
+    lista = fav_dict[nombre_lista]
+    vid_id = str(video_data.get('id', ''))
+    vid_url = video_data.get('url', '')
+
+    if any(f.get('id') == vid_id or (vid_url and f.get('url') == vid_url) for f in lista):
+        return False
+
+    fav_item = _construir_fav_item(video_data, nombre_lista)
     lista.append(fav_item)
     return guardar_lista_favoritos(nombre_lista, lista)
+
+
+def reemplazar_favorito(video_anterior_id_o_url, nuevo_video_data, nombre_lista=None):
+    """
+    Reemplaza un favorito existente (por id o url) con los datos normalizados de nuevo_video_data,
+    conservando su posición dentro de la lista (o en todas las listas si nombre_lista es None).
+    """
+    if not video_anterior_id_o_url or not isinstance(nuevo_video_data, dict):
+        return False
+
+    fav_dict = cargar_favoritos()
+    ant_str = str(video_anterior_id_o_url)
+    new_id = str(nuevo_video_data.get('id', ''))
+    new_url = nuevo_video_data.get('url', '')
+
+    if nombre_lista and nombre_lista not in ('Todas', 'Todas las listas') and nombre_lista in fav_dict:
+        listas_a_procesar = [nombre_lista]
+    else:
+        listas_a_procesar = list(fav_dict.keys())
+
+    hubo_cambios = False
+    for n in listas_a_procesar:
+        lista = fav_dict.get(n, [])
+        idx_encontrado = -1
+        for i, f in enumerate(lista):
+            if str(f.get('id', '')) == ant_str or (f.get('url') and str(f.get('url')) == ant_str):
+                idx_encontrado = i
+                break
+        if idx_encontrado == -1:
+            continue
+
+        nuevo_item = _construir_fav_item(nuevo_video_data, nombre_lista=n)
+        # Evitar duplicados si la versión nueva ya estaba en la misma lista
+        lista_sin_dup = [
+            f for j, f in enumerate(lista)
+            if j == idx_encontrado or not (
+                (new_id and str(f.get('id', '')) == new_id) or
+                (new_url and f.get('url') == new_url)
+            )
+        ]
+        # Recalcular índice por si se eliminó algún duplicado anterior
+        nuevo_idx = next(
+            (i for i, f in enumerate(lista_sin_dup)
+             if str(f.get('id', '')) == ant_str or (f.get('url') and str(f.get('url')) == ant_str)),
+            -1
+        )
+        if nuevo_idx != -1:
+            lista_sin_dup[nuevo_idx] = nuevo_item
+            if guardar_lista_favoritos(n, lista_sin_dup):
+                hubo_cambios = True
+
+    return hubo_cambios
 
 
 def crear_lista_favoritos(nombre_lista):

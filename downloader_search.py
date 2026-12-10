@@ -8,6 +8,8 @@ Proporciona YouTubeSearchMixin para desacoplar las consultas del motor de descar
 
 
 
+import difflib
+
 import json
 
 import os
@@ -2050,4 +2052,236 @@ class YouTubeSearchMixin:
                 pass
 
         return ""
+
+    @staticmethod
+    def _norm_music_text(text: str) -> str:
+        """Normaliza texto eliminando tildes, puntuación y mayúsculas para comparar canciones."""
+        if not text:
+            return ""
+        nfd = unicodedata.normalize('NFD', str(text))
+        clean = ''.join(c for c in nfd if unicodedata.category(c) != 'Mn')
+        clean = re.sub(r'[^\w\s]', ' ', clean.lower())
+        return re.sub(r'\s+', ' ', clean).strip()
+
+    @staticmethod
+    def _clean_yt_title_and_artist(raw_title: str, raw_channel: str, raw_artist: str = ""):
+        """Limpia etiquetas de vídeo de YouTube y extrae (artista_esperado, titulo_limpio, titulo_core, canal_limpio)."""
+        t = str(raw_title or '').strip()
+        t = re.sub(r'【[^】]*】', ' ', t)
+        t = re.sub(r'\[[^\]]*\]', ' ', t)
+
+        def _filtrar_parentesis(m):
+            inner = m.group(1)
+            if re.search(r'\b(?:live|en\s+vivo|en\s+directo|unplugged|acoustic|ac[uú]stico|remix|cover|karaoke|instrumental)\b', inner, re.IGNORECASE):
+                return m.group(0)
+            if re.search(r'\b(?:official|oficial|v[ií]deo|videoclip|clip|audio|lyrics?|letra|visualizer|remaster(?:ed|izado)?|full\s*hd|hd|4k|hq|explicit|clean|sub(?:titul\w*)?|m/?v|en\s+espa[nñ]ol)\b', inner, re.IGNORECASE):
+                return ' '
+            return m.group(0)
+
+        t = re.sub(r'\(([^)]+)\)', _filtrar_parentesis, t)
+        t = re.sub(r'\s*\|\s*[^|]+$', '', t)
+        t = re.sub(r'\s{2,}', ' ', t).strip(' -–—|')
+
+        parsed_artist = ""
+        parsed_title = t
+        m_sep = re.match(r'^(.{2,60}?)\s+[-\u2013\u2014]\s+(.{2,})$', t)
+        if m_sep:
+            parsed_artist = m_sep.group(1).strip()
+            parsed_title = m_sep.group(2).strip()
+
+        core_title = re.sub(
+            r'\(\s*(?:feat\.?|ft\.?|featuring|with|con)\s+[^)]+\)',
+            ' ',
+            parsed_title,
+            flags=re.IGNORECASE
+        )
+        core_title = re.sub(
+            r'\s+(?:feat\.?|ft\.?|featuring)\s+.+$',
+            '',
+            core_title,
+            flags=re.IGNORECASE
+        )
+        core_title = re.sub(r'\s{2,}', ' ', core_title).strip(' -–—')
+
+        ch = str(raw_artist or raw_channel or '').strip()
+        ch = re.sub(r'\s*-\s*(?:Topic|Tema)$', '', ch, flags=re.IGNORECASE)
+        ch_clean = re.sub(
+            r'(?:\b(?:official|oficial|music|m[uú]sica|channel|canal|records|entertainment)\b|VEVO$)',
+            ' ',
+            ch,
+            flags=re.IGNORECASE
+        )
+        ch_clean = re.sub(r'\s{2,}', ' ', ch_clean).strip()
+
+        return parsed_artist, parsed_title, (core_title or parsed_title), ch_clean
+
+    def buscar_coincidencia_youtube_music(self, item: dict, max_candidates: int = 8):
+        """
+        Comprueba si una canción guardada desde YouTube existe en YouTube Music.
+        Retorna el diccionario del mejor resultado coincidente (is_music=True) o None si no hay
+        coincidencia fiable.
+        """
+        if not isinstance(item, dict):
+            return None
+
+        raw_title = str(item.get('title', '') or '').strip()
+        if not raw_title:
+            return None
+
+        raw_channel = str(item.get('channel', '') or '').strip()
+        raw_artist = str(item.get('artist', '') or '').strip()
+        orig_dur = int(item.get('duration_seconds', 0) or 0)
+
+        parsed_artist, parsed_title, core_title, ch_clean = self._clean_yt_title_and_artist(
+            raw_title, raw_channel, raw_artist
+        )
+
+        queries = []
+        if parsed_artist:
+            queries.append(f"{parsed_artist} {core_title}".strip())
+        elif ch_clean and ch_clean.lower() not in ('desconocido', 'youtube'):
+            queries.append(f"{ch_clean} {core_title}".strip())
+            if core_title and core_title.lower() != ch_clean.lower():
+                queries.append(core_title)
+        else:
+            queries.append(core_title)
+
+        norm_raw_title = self._norm_music_text(raw_title)
+        norm_core_expected = self._norm_music_text(core_title)
+        norm_full_expected = self._norm_music_text(parsed_title)
+        if not norm_core_expected:
+            return None
+
+        stopwords = {'de', 'la', 'el', 'los', 'las', 'the', 'a', 'an', 'of', 'in', 'y', 'and', 'en', 'con', 'ft', 'feat', 'with'}
+        tok_expected = {w for w in norm_core_expected.split() if w not in stopwords} or set(norm_core_expected.split())
+
+        norm_parsed_artist = self._norm_music_text(parsed_artist)
+        norm_ch_clean = self._norm_music_text(ch_clean)
+        if norm_ch_clean in ('desconocido', 'youtube'):
+            norm_ch_clean = ""
+
+        special_tags = ('live', 'en vivo', 'en directo', 'unplugged', 'acoustic', 'acustico', 'remix', 'karaoke', 'instrumental', 'cover')
+        orig_specials = {tag for tag in special_tags if tag in norm_raw_title}
+
+        def _artist_similarity(cand_artist_norm: str, expected_norm: str) -> float:
+            if not cand_artist_norm or not expected_norm:
+                return 0.0
+            ca_nospace = cand_artist_norm.replace(' ', '')
+            ex_nospace = expected_norm.replace(' ', '')
+            if cand_artist_norm == expected_norm or ca_nospace == ex_nospace:
+                return 1.0
+            if len(ca_nospace) >= 3 and len(ex_nospace) >= 3 and (ca_nospace in ex_nospace or ex_nospace in ca_nospace):
+                return 0.9
+            tok_c = {w for w in cand_artist_norm.split() if len(w) >= 2}
+            tok_e = {w for w in expected_norm.split() if len(w) >= 2}
+            if tok_c and tok_e:
+                inter = tok_c & tok_e
+                if inter:
+                    return max(len(inter) / len(tok_c), len(inter) / len(tok_e))
+            return difflib.SequenceMatcher(None, cand_artist_norm, expected_norm).ratio()
+
+        mejor_cand = None
+        mejor_score = -1.0
+        vistos_ids = set()
+
+        for query in queries:
+            if not query:
+                continue
+            try:
+                candidatos = self.buscar(query, max_results=max_candidates, engine='ytsearch', search_type='music')
+            except Exception:
+                candidatos = []
+
+            for pos, cand in enumerate(candidatos or []):
+                if not isinstance(cand, dict):
+                    continue
+                if not (cand.get('is_music') or cand.get('tipo_item') == 'music' or 'music.youtube.com' in str(cand.get('url', ''))):
+                    continue
+                cid = str(cand.get('id', '') or cand.get('url', ''))
+                if cid in vistos_ids:
+                    continue
+                vistos_ids.add(cid)
+
+                cand_title_raw = str(cand.get('title', '') or '').strip()
+                if not cand_title_raw:
+                    continue
+
+                _, cand_parsed, cand_core, _ = self._clean_yt_title_and_artist(cand_title_raw, '')
+                norm_cand_core = self._norm_music_text(cand_core or cand_parsed or cand_title_raw)
+                norm_cand_full = self._norm_music_text(cand_title_raw)
+                if not norm_cand_core:
+                    continue
+
+                tok_cand = {w for w in norm_cand_core.split() if w not in stopwords} or set(norm_cand_core.split())
+                inter_t = tok_expected & tok_cand
+                if tok_expected and tok_cand and inter_t:
+                    prec_t = len(inter_t) / len(tok_cand)
+                    rec_t = len(inter_t) / len(tok_expected)
+                    f1_t = (2 * prec_t * rec_t) / (prec_t + rec_t)
+                else:
+                    f1_t = 0.0
+
+                seq_t = max(
+                    difflib.SequenceMatcher(None, norm_core_expected, norm_cand_core).ratio(),
+                    difflib.SequenceMatcher(None, norm_full_expected, norm_cand_full).ratio(),
+                )
+                title_score = max(f1_t, seq_t) if (f1_t >= 0.65 or seq_t >= 0.78) else min(f1_t, seq_t)
+                if title_score < 0.72:
+                    continue
+
+                cand_artist = str(cand.get('artist') or cand.get('channel') or '').strip()
+                norm_cand_artist = self._norm_music_text(cand_artist)
+                sim_parsed_a = _artist_similarity(norm_cand_artist, norm_parsed_artist) if norm_parsed_artist else 0.0
+                sim_ch_a = _artist_similarity(norm_cand_artist, norm_ch_clean) if norm_ch_clean else 0.0
+                artist_sim = max(sim_parsed_a, sim_ch_a)
+
+                if norm_parsed_artist and artist_sim < 0.55:
+                    continue
+
+                cand_dur = int(cand.get('duration_seconds', 0) or 0)
+                if not norm_parsed_artist and artist_sim < 0.55:
+                    dur_ok = (orig_dur > 0 and cand_dur > 0 and abs(orig_dur - cand_dur) <= 15)
+                    if not (title_score >= 0.90 and dur_ok and len(tok_expected) >= 2):
+                        continue
+
+                dur_bonus = 0.0
+                if orig_dur > 0 and cand_dur > 0:
+                    ratio_d = cand_dur / orig_dur
+                    diff_d = abs(orig_dur - cand_dur)
+                    if ratio_d < 0.35 or ratio_d > 2.5:
+                        continue
+                    if diff_d <= 5:
+                        dur_bonus = 0.25
+                    elif diff_d <= 15:
+                        dur_bonus = 0.18
+                    elif diff_d <= 35:
+                        dur_bonus = 0.10
+                    elif diff_d > 75:
+                        dur_bonus = -0.25
+
+                cand_album_norm = self._norm_music_text(cand.get('album', ''))
+                cand_meta_norm = f"{norm_cand_full} {cand_album_norm}"
+                version_adj = 0.0
+                for tag in special_tags:
+                    in_cand = tag in cand_meta_norm
+                    in_orig = tag in orig_specials
+                    if in_cand and not in_orig:
+                        version_adj -= 0.40
+                    elif in_cand and in_orig:
+                        version_adj += 0.15
+
+                album_bonus = 0.05 if cand.get('album') else 0.0
+                pos_bonus = max(0.0, (max_candidates - pos) * 0.01)
+
+                score = (title_score * 0.65) + (artist_sim * 0.45) + dur_bonus + version_adj + album_bonus + pos_bonus
+                if score > mejor_score:
+                    mejor_score = score
+                    mejor_cand = cand
+
+            if mejor_cand is not None and mejor_score >= 0.85:
+                break
+
+        if mejor_cand is not None and mejor_score >= 0.75:
+            return mejor_cand
+        return None
 

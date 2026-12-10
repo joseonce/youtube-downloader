@@ -19,6 +19,7 @@ from favorites_manager import (
     obtener_listas_favoritos,
     obtener_nombres_listas_favoritos,
     agregar_favorito,
+    reemplazar_favorito,
     eliminar_favorito,
     guardar_lista_favoritos,
     eliminar_lista_favoritos,
@@ -1064,4 +1065,105 @@ class MainFavoritesMixin:
                 wx.CallAfter(self._on_search_error, f"Error al obtener canal: {e}")
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def comprobar_y_cambiar_a_youtube_music(self, video=None):
+        """Comprueba si una canción guardada en favoritos de YouTube existe en YouTube Music y la actualiza."""
+        if video is None:
+            video = self._get_selected_video()
+        if not video:
+            return
+
+        url_low = str(video.get('url', '')).lower()
+        if video.get('is_music') or video.get('tipo_item') == 'music' or 'music.youtube.com' in url_low:
+            self.set_status("Este elemento ya pertenece a YouTube Music.", field=0, announce=True)
+            return
+
+        orig_id_or_url = video.get('url') or video.get('id', '')
+        if not orig_id_or_url:
+            self.set_status("No se pudo identificar el elemento seleccionado.", field=0, announce=True)
+            return
+
+        is_fav_view = getattr(self, 'is_showing_favorites', False) and not getattr(self, 'is_showing_fav_lists', False)
+        current_fav = getattr(self, 'current_fav_name', None)
+        if is_fav_view and current_fav and current_fav not in ('Todas', 'Todas las listas'):
+            target_list_name = video.get('list_name') or current_fav
+        else:
+            target_list_name = None
+
+        self.set_status("Comprobando coincidencia en YouTube Music...", field=0, announce=True)
+        video_snapshot = dict(video)
+
+        def _worker():
+            try:
+                coincidencia = self.downloader.buscar_coincidencia_youtube_music(video_snapshot)
+            except Exception:
+                coincidencia = None
+            wx.CallAfter(self._on_youtube_music_match_result, orig_id_or_url, video_snapshot, coincidencia, target_list_name)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_youtube_music_match_result(self, orig_id_or_url, video_snapshot, coincidencia, target_list_name):
+        """Aplica el reemplazo en favoritos y actualiza la lista o anuncia si no hubo coincidencia."""
+        if not coincidencia:
+            self.set_status("No se encontró coincidencia en YouTube Music para esta canción.", field=0, announce=True)
+            return
+
+        _rep_fn = _get_fav_func('reemplazar_favorito')
+        ok = False
+        if _rep_fn:
+            ok = _rep_fn(orig_id_or_url, coincidencia, nombre_lista=target_list_name)
+            if not ok and target_list_name:
+                ok = _rep_fn(orig_id_or_url, coincidencia, nombre_lista=None)
+
+        if not ok:
+            self.set_status("No se pudo actualizar el favorito en la lista.", field=0, announce=True)
+            return
+
+        is_fav_view = getattr(self, 'is_showing_favorites', False) and not getattr(self, 'is_showing_fav_lists', False)
+        row_idx = -1
+        if hasattr(self, 'resultados') and self.resultados:
+            orig_str = str(orig_id_or_url)
+            for idx, r in enumerate(self.resultados):
+                if str(r.get('id', '')) == orig_str or (r.get('url') and str(r.get('url')) == orig_str):
+                    row_idx = idx
+                    break
+
+        if row_idx != -1:
+            if is_fav_view:
+                old_r = self.resultados[row_idx]
+                self.resultados[row_idx] = {
+                    'index': old_r.get('index', row_idx + 1),
+                    'id': coincidencia.get('id', ''),
+                    'title': coincidencia.get('title', 'Sin título'),
+                    'channel': coincidencia.get('artist') or coincidencia.get('channel', 'YouTube Music'),
+                    'duration': coincidencia.get('duration', '--:--'),
+                    'duration_seconds': coincidencia.get('duration_seconds', 0),
+                    'views': coincidencia.get('views', '--'),
+                    'url': coincidencia.get('url', ''),
+                    'selected': old_r.get('selected', False),
+                    'list_name': old_r.get('list_name', target_list_name or 'Principal'),
+                    'is_channel': False,
+                    'is_playlist': False,
+                    'is_music': True,
+                    'artist': coincidencia.get('artist') or coincidencia.get('channel', 'YouTube Music'),
+                    'album': coincidencia.get('album', ''),
+                    'year': str(coincidencia.get('year') or ''),
+                    'track': coincidencia.get('track', coincidencia.get('title', '')),
+                    'tipo_item': 'music',
+                    'type': 'music'
+                }
+                if hasattr(self, '_recalcular_columnas_favoritos'):
+                    self._recalcular_columnas_favoritos()
+                if hasattr(self, '_actualizar_item_fila'):
+                    self._actualizar_item_fila(row_idx)
+            elif hasattr(self, '_actualizar_item_fila'):
+                self._actualizar_item_fila(row_idx)
+
+        titulo_nuevo = coincidencia.get('title', 'Canción')
+        artista_nuevo = coincidencia.get('artist') or coincidencia.get('channel', '')
+        album_nuevo = coincidencia.get('album', '')
+        detalle = f" - {artista_nuevo}" if artista_nuevo else ""
+        if album_nuevo and album_nuevo != '--':
+            detalle += f" ({album_nuevo})"
+        self.set_status(f"Favorito actualizado a YouTube Music: {titulo_nuevo}{detalle}.", field=0, announce=True)
 

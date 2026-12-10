@@ -1,4 +1,25 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.6)
+Fecha: 10 de Diciembre de 2026
+========================================================================
+
+NOVEDADES Y MEJORAS EN LA VERSIÓN 1.6.6:
+
+1. Conversión de Favoritos de YouTube a YouTube Music:
+   - Nueva opción en el menú contextual "Comprobar y cambiar a versión de
+     YouTube Music" para canciones guardadas en favoritos desde YouTube normal.
+   - Búsqueda y emparejamiento inteligente en YouTube Music: limpia etiquetas de
+     videoclips del título (Official Video, Videoclip Oficial, Lyrics,
+     Remastered, etc.) y sufijos del canal (VEVO, Official), verifica título,
+     artista y duración, prioriza la pista oficial de estudio frente a directos o
+     versiones ajenas y evita falsos positivos.
+   - Si no existe coincidencia fiable, lo anuncia por voz sin modificar el
+     favorito; si la encuentra, sustituye el elemento manteniendo su posición
+     exacta en la lista de favoritos, actualiza las columnas y metadatos
+     musicales (Artista, Álbum, carátula y opciones contextuales) y lo anuncia
+     de forma accesible.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.5)
 Fecha: 28 de Noviembre de 2026
 ========================================================================

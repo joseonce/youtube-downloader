@@ -4,6 +4,16 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.6] - 2026-12-10
+
+### Añadido y Mejorado
+- **Comprobación y cambio de favoritos de YouTube a YouTube Music**:
+  - Nueva opción en el menú contextual **"Comprobar y cambiar a versión de YouTube Music"** disponible en canciones guardadas en favoritos desde vídeos de YouTube.
+  - Emparejamiento inteligente contra YouTube Music (`buscar_coincidencia_youtube_music`): limpia etiquetas de vídeo (`Official Video`, `Videoclip Oficial`, `Lyrics`, `Remastered`, etc.) y nombres de canal (`VEVO`, `Official`), verifica coincidencia de título, artista y duración, prioriza la pista oficial de álbum frente a versiones en directo o de otros artistas y descarta falsos positivos.
+  - Reemplazo seguro en disco conservando la posición exacta del elemento en la lista (`reemplazar_favorito`), con actualización en tiempo real de columnas, metadatos musicales (`artist`, `album`, `year`) y anuncio accesible tanto si encuentra coincidencia como si no la hay.
+
+---
+
 ## [1.6.5] - 2026-11-28
 
 ### Añadido y Mejorado

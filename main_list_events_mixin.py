@@ -714,6 +714,17 @@ class MainListEventsMixin:
 
 
 
+    def _agregar_opcion_youtube_music_favorito(self, menu, video, is_fav):
+        """Añade al menú contextual la comprobación de versión en YouTube Music para favoritos de YouTube."""
+        if not is_fav or not video:
+            return
+        url_low = str(video.get('url', '')).lower()
+        is_ytm_native = bool(video.get('is_music') or video.get('tipo_item') == 'music' or 'music.youtube.com' in url_low)
+        es_yt_url = ('youtube.com' in url_low or 'youtu.be' in url_low or (not url_low.startswith('http') and bool(video.get('id'))))
+        if not is_ytm_native and es_yt_url:
+            item_check_ytm = menu.Append(wx.ID_ANY, "Comprobar y &cambiar a versión de YouTube Music")
+            self.Bind(wx.EVT_MENU, lambda e, v=video: self.comprobar_y_cambiar_a_youtube_music(v), item_check_ytm)
+
     def on_context_menu(self, event):
 
         video = self._get_selected_video()
@@ -970,6 +981,7 @@ class MainListEventsMixin:
                 self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_canciones_mismo_artista(v), item_mismo_artista)
                 self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_canciones_mismo_album(v), item_mismo_album)
                 self.Bind(wx.EVT_MENU, lambda e, v=video: self.copiar_url_del_canal_seleccionado(v), item_copy_artista)
+                self._agregar_opcion_youtube_music_favorito(menu, video, is_fav)
                 menu.AppendSeparator()
             else:
                 item_prev = menu.Append(wx.ID_ANY, "&Ver / Reproducir vídeo (Continuo)...\tCtrl+P")
@@ -1009,6 +1021,7 @@ class MainListEventsMixin:
                 else:
                     self.Bind(wx.EVT_MENU, self.toggle_favorito_seleccion, item_fav)
                 self._agregar_submenu_cambiar_lista(menu, video)
+                self._agregar_opcion_youtube_music_favorito(menu, video, is_fav)
                 self.Bind(wx.EVT_MENU, self.on_copiar_enlace, item_copy)
                 self.Bind(wx.EVT_MENU, lambda e: self.mostrar_listas_del_canal_seleccionado(video), item_canal_pls)
                 self.Bind(wx.EVT_MENU, lambda e: self.mostrar_videos_del_canal_seleccionado(video), item_canal_vids)

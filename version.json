@@ -1,10 +1,12 @@
 {
-  "version": "1.6.5",
+  "version": "1.6.6",
   "name": "Descargador de YouTube",
-  "date": "2026-11-28",
+  "date": "2026-12-10",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
   "fallback_url": "https://buscaapps.com/youtube/YouTubeDownloader.zip",
   "changelog": [
+    "v1.6.6: Nueva opción en menú contextual para comprobar si un favorito de YouTube existe en YouTube Music y cambiarlo automáticamente conservando su posición.",
+    "v1.6.6: Emparejamiento inteligente en YouTube Music por título, artista, duración y versión de estudio, con anuncio accesible si no hay coincidencia o al actualizarse.",
     "v1.6.5: Descarga en formato original para YouTube y YouTube Music (Opus nativo/AAC en audio y VP9/AV1 en vídeo sin transcodificación ni pérdidas).",
     "v1.6.5: Selector de Formato Original integrado tanto en la ventana principal de búsqueda como en las preferencias de descarga por defecto.",
     "v1.6.5: Robustecimiento crítico del actualizador automático con entrecomillado seguro de rutas complejas con espacios y caracteres especiales.",

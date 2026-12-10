@@ -458,10 +458,132 @@ def test_navegacion_jerarquica_mis_listas_favoritos():
         frame.Destroy()
 
 
+def test_buscar_coincidencia_youtube_music_y_reemplazo():
+    print("\n[Extra] Probando comprobación de canción en YouTube Music y reemplazo de favorito...")
+    import wx
+    import ui
+    import favorites_manager
+    from downloader import YouTubeDownloader, reemplazar_favorito, agregar_favorito, eliminar_favorito, obtener_favoritos
+
+    dl = YouTubeDownloader()
+    orig_buscar = dl.buscar
+
+    fake_catalog = {
+        'Queen Bohemian Rhapsody': [
+            {'id': 'BSTsnWoslP4', 'title': 'Bohemian Rhapsody', 'artist': 'Queen', 'channel': 'Queen', 'album': 'A Night At The Opera', 'duration': '5:55', 'duration_seconds': 355, 'url': 'https://music.youtube.com/watch?v=BSTsnWoslP4', 'is_music': True, 'tipo_item': 'music'},
+        ],
+        'Alejandro Sanz Corazón partío': [
+            {'id': 'ALbxIboSbMU', 'title': 'Corazón partío', 'artist': 'Alejandro Sanz', 'channel': 'Alejandro Sanz', 'album': 'MTV Unplugged', 'duration': '5:01', 'duration_seconds': 301, 'url': 'https://music.youtube.com/watch?v=ALbxIboSbMU', 'is_music': True, 'tipo_item': 'music'},
+            {'id': 'vlBV55nECFc', 'title': 'Corazón Partido', 'artist': 'Agrupación Escandalo', 'channel': 'Agrupación Escandalo', 'album': 'Corazón Partido', 'duration': '3:03', 'duration_seconds': 183, 'url': 'https://music.youtube.com/watch?v=vlBV55nECFc', 'is_music': True, 'tipo_item': 'music'},
+            {'id': 'mE4Mik_vfJA', 'title': 'Corazón partío', 'artist': 'Alejandro Sanz', 'channel': 'Alejandro Sanz', 'album': 'Más', 'duration': '5:44', 'duration_seconds': 344, 'url': 'https://music.youtube.com/watch?v=mE4Mik_vfJA', 'is_music': True, 'tipo_item': 'music'},
+        ],
+        'MichaelJackson Billie Jean': [
+            {'id': 'o4UfQiol5C4', 'title': 'Billie Jean', 'artist': 'First to Eleven', 'channel': 'First to Eleven', 'album': 'Billie Jean', 'duration': '4:32', 'duration_seconds': 272, 'url': 'https://music.youtube.com/watch?v=o4UfQiol5C4', 'is_music': True, 'tipo_item': 'music'},
+            {'id': 'Kr4EQDVETuA', 'title': 'Billie Jean', 'artist': 'Michael Jackson', 'channel': 'Michael Jackson', 'album': 'Thriller', 'duration': '4:55', 'duration_seconds': 295, 'url': 'https://music.youtube.com/watch?v=Kr4EQDVETuA', 'is_music': True, 'tipo_item': 'music'},
+        ],
+        'Cocina Casera Receta de tortilla de patatas fácil y rápida': [
+            {'id': 'wG2arde0Rnc', 'title': 'Tortilla de papas', 'artist': 'La tia Cata', 'channel': 'La tia Cata', 'album': 'Recetas', 'duration': '1:43', 'duration_seconds': 103, 'url': 'https://music.youtube.com/watch?v=wG2arde0Rnc', 'is_music': True, 'tipo_item': 'music'},
+        ],
+        'Receta de tortilla de patatas fácil y rápida': [
+            {'id': 'wG2arde0Rnc', 'title': 'Tortilla de papas', 'artist': 'La tia Cata', 'channel': 'La tia Cata', 'album': 'Recetas', 'duration': '1:43', 'duration_seconds': 103, 'url': 'https://music.youtube.com/watch?v=wG2arde0Rnc', 'is_music': True, 'tipo_item': 'music'},
+        ],
+    }
+
+    dl.buscar = lambda q, max_results=8, engine='ytsearch', search_type='music': fake_catalog.get(q, [])
+    try:
+        # 1. Videoclip con etiquetas en título debe emparejar el Art Track
+        m1 = dl.buscar_coincidencia_youtube_music({
+            'id': 'fJ9rUzIMcZQ',
+            'title': 'Queen – Bohemian Rhapsody (Official Video Remastered)',
+            'channel': 'Queen Official',
+            'duration_seconds': 360,
+        })
+        assert m1 is not None and m1['id'] == 'BSTsnWoslP4'
+
+        # 2. Estudio ('Más') debe vencer a 'MTV Unplugged' y al cover de otro artista
+        m2 = dl.buscar_coincidencia_youtube_music({
+            'id': 'yt_as_1',
+            'title': 'Alejandro Sanz - Corazón partío (Videoclip Oficial)',
+            'channel': 'Warner Music Spain',
+            'duration_seconds': 345,
+        })
+        assert m2 is not None and m2['id'] == 'mE4Mik_vfJA'
+
+        # 3. Artista en el nombre de canal tipo VEVO
+        m3 = dl.buscar_coincidencia_youtube_music({
+            'id': 'Zi_XLOBDo_Y',
+            'title': 'Billie Jean (Official Video)',
+            'channel': 'MichaelJacksonVEVO',
+            'duration_seconds': 296,
+        })
+        assert m3 is not None and m3['id'] == 'Kr4EQDVETuA'
+
+        # 4. Vídeo que NO es una canción no debe dar falso positivo
+        m4 = dl.buscar_coincidencia_youtube_music({
+            'id': 'cocina_1',
+            'title': 'Receta de tortilla de patatas fácil y rápida',
+            'channel': 'Cocina Casera',
+            'duration_seconds': 480,
+        })
+        assert m4 is None
+
+        # 5. Probar reemplazar_favorito conservando posición e integración en UI
+        eliminar_favorito('fJ9rUzIMcZQ')
+        eliminar_favorito('BSTsnWoslP4')
+        eliminar_favorito('extra_keep_1')
+        agregar_favorito({'id': 'fJ9rUzIMcZQ', 'title': 'Queen – Bohemian Rhapsody (Official Video Remastered)', 'channel': 'Queen Official', 'duration': '06:00', 'duration_seconds': 360, 'url': 'https://www.youtube.com/watch?v=fJ9rUzIMcZQ'}, nombre_lista='Principal')
+        agregar_favorito({'id': 'extra_keep_1', 'title': 'Otro Vídeo', 'channel': 'Otro Canal', 'duration': '02:00', 'duration_seconds': 120, 'url': 'https://www.youtube.com/watch?v=extra_keep_1'}, nombre_lista='Principal')
+
+        app = wx.App.Get() or wx.App(False)
+        frame = ui.MainFrame()
+        try:
+            frame.mostrar_favoritos_de_lista('Principal', push_state=False)
+            idx_q = next(i for i, r in enumerate(frame.resultados) if r['id'] == 'fJ9rUzIMcZQ')
+
+            # Verificar opción en menú contextual
+            menu_ok = wx.Menu()
+            frame._agregar_opcion_youtube_music_favorito(menu_ok, frame.resultados[idx_q], is_fav=True)
+            assert menu_ok.GetMenuItemCount() == 1
+            menu_no = wx.Menu()
+            frame._agregar_opcion_youtube_music_favorito(menu_no, m1, is_fav=True)
+            assert menu_no.GetMenuItemCount() == 0
+            menu_ok.Destroy()
+            menu_no.Destroy()
+
+            # Caso sin coincidencia: anuncia y no modifica el favorito
+            anuncios = []
+            orig_set_status = frame.set_status
+            frame.set_status = lambda msg, field=0, announce=True: anuncios.append((msg, announce))
+            frame._on_youtube_music_match_result('fJ9rUzIMcZQ', frame.resultados[idx_q], None, 'Principal')
+            assert any("No se encontró coincidencia" in m and ann for m, ann in anuncios)
+            assert frame.resultados[idx_q]['id'] == 'fJ9rUzIMcZQ'
+
+            # Caso con coincidencia: actualiza favorito en disco y en la vista manteniendo posición
+            anuncios.clear()
+            frame._on_youtube_music_match_result('fJ9rUzIMcZQ', frame.resultados[idx_q], m1, 'Principal')
+            assert frame.resultados[idx_q]['id'] == 'BSTsnWoslP4'
+            assert frame.resultados[idx_q]['is_music'] is True
+            assert frame.resultados[idx_q]['album'] == 'A Night At The Opera'
+            assert any("Favorito actualizado a YouTube Music" in m and ann for m, ann in anuncios)
+            favs_disk = obtener_favoritos(nombre_lista='Principal')
+            pos_disk = next(i for i, f in enumerate(favs_disk) if f['id'] == 'BSTsnWoslP4')
+            pos_keep = next(i for i, f in enumerate(favs_disk) if f['id'] == 'extra_keep_1')
+            assert pos_disk < pos_keep
+        finally:
+            frame.set_status = orig_set_status if 'orig_set_status' in locals() else frame.set_status
+            frame.Destroy()
+            eliminar_favorito('fJ9rUzIMcZQ')
+            eliminar_favorito('BSTsnWoslP4')
+            eliminar_favorito('extra_keep_1')
+    finally:
+        dl.buscar = orig_buscar
+
+
 if __name__ == '__main__':
     test_favorites_multiple_lists_system()
     test_mover_multiples_favoritos_y_busqueda()
     test_no_cambiar_lista_si_no_es_favorito()
     test_favorites_delete_supr_key_and_confirmation()
     test_navegacion_jerarquica_mis_listas_favoritos()
+    test_buscar_coincidencia_youtube_music_y_reemplazo()
     print("\n[OK] Todas las pruebas de test_favorites.py pasaron satisfactoriamente.")
