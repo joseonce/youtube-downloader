@@ -431,6 +431,8 @@ class YouTubeSearchMixin:
 
                         "--no-warnings",
 
+                        "--ignore-no-formats-error",
+
                         "--playlist-items", "0"
 
                     ] + ext_args_cmd
@@ -492,6 +494,8 @@ class YouTubeSearchMixin:
             'extract_flat': 'in_playlist',
 
             'skip_download': True,
+
+            'ignore_no_formats_error': True,
 
             'playlist_items': '0',
 
@@ -666,6 +670,8 @@ class YouTubeSearchMixin:
 
                         "--no-warnings",
 
+                        "--ignore-no-formats-error",
+
                         "--playlist-items", f"{start_index}-{end_index}"
 
                     ] + ext_args_cmd
@@ -741,6 +747,8 @@ class YouTubeSearchMixin:
             'extract_flat': 'in_playlist',
 
             'skip_download': True,
+
+            'ignore_no_formats_error': True,
 
             'playlist_items': f'{start_index}-{end_index}',
 
@@ -1651,6 +1659,8 @@ class YouTubeSearchMixin:
 
                         "--no-warnings",
 
+                        "--ignore-no-formats-error",
+
                         "--playlist-items", f"{start_index}-{end_index}"
 
                     ] + ext_args_cmd
@@ -1739,6 +1749,8 @@ class YouTubeSearchMixin:
 
             'skip_download': True,
 
+            'ignore_no_formats_error': True,
+
             'playlist_items': f'{start_index}-{end_index}',
 
         }
@@ -1819,239 +1831,103 @@ class YouTubeSearchMixin:
 
 
 
-    def obtener_canal_url(self, target_url: str) -> str:
-
+    def _extraer_info_json(self, target_url: str):
         """
-
-        Obtiene la URL del canal al que pertenece un vídeo o playlist usando CLI externa o librería interna.
-
+        Extrae el diccionario JSON de metadatos de un vídeo, playlist o canal
+        usando --ignore-no-formats-error para no fallar ante restricciones de formatos.
         """
+        if not target_url:
+            return None
+
+        ext_cfg = get_ytdlp_extractor_args()
+        ext_candidates = [None]
+        if ext_cfg:
+            ext_candidates.append(ext_cfg)
 
         custom_exe = get_external_ytdlp_exe()
-
         if custom_exe:
-
-            try:
-
-                cmd = [
-
-                    custom_exe,
-
-                    target_url,
-
-                    "--dump-single-json",
-
-                    "--flat-playlist",
-
-                    "--no-download",
-
-                    "--quiet",
-
-                    "--no-warnings",
-
-                    "--playlist-items", "1",
-
-                    "--extractor-args", "youtube:player_client=android,ios,web"
-
-                ]
-
-                res = subprocess.run(
-
-                    cmd,
-
-                    capture_output=True,
-
-                    text=True,
-
-                    encoding='utf-8',
-
-                    errors='replace',
-
-                    timeout=30,
-
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-
-                )
-
-                if res.returncode == 0 and res.stdout.strip():
-
-                    info = json.loads(res.stdout)
-
-                    ch_url = (
-
-                        info.get('uploader_url') or
-
-                        info.get('channel_url') or
-
-                        (f"https://www.youtube.com/channel/{info.get('channel_id')}" if info.get('channel_id') else '') or
-
-                        (f"https://www.youtube.com/{info.get('uploader_id')}" if info.get('uploader_id') and str(info.get('uploader_id')).startswith('@') else '')
-
-                    )
-
-                    if ch_url:
-
-                        return ch_url
-
-            except Exception:
-
-                pass
-
-
-
-        yt_dlp = _ensure_ytdlp()
-
-        if yt_dlp:
-
-            ydl_opts = {
-
-                'quiet': True,
-
-                'no_warnings': True,
-
-                'extract_flat': True,
-
-                'skip_download': True,
-
-                'extractor_args': {'youtube': {'player_client': ['android', 'ios', 'web']}}
-
-            }
-
-            try:
-
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-
-                    info = ydl.extract_info(target_url, download=False)
-
-                    return (
-
-                        info.get('uploader_url') or
-
-                        info.get('channel_url') or
-
-                        (f"https://www.youtube.com/channel/{info.get('channel_id')}" if info.get('channel_id') else '') or
-
-                        (f"https://www.youtube.com/{info.get('uploader_id')}" if info.get('uploader_id') and str(info.get('uploader_id')).startswith('@') else '') or
-
-                        ""
-
-                    )
-
-            except Exception:
-
-                pass
-
-        return ""
-
-
-
-    def obtener_descripcion(self, target_url: str) -> str:
-
-        """
-
-        Obtiene la descripción completa de un vídeo, lista de reproducción o canal usando CLI externa o librería interna.
-
-        """
-
-        custom_exe = get_external_ytdlp_exe()
-
-        if custom_exe:
-
+            for ext_arg in ext_candidates:
                 try:
-
                     cmd = [
-
                         custom_exe,
-
                         target_url,
-
                         "--dump-single-json",
-
                         "--flat-playlist",
-
                         "--no-download",
-
                         "--quiet",
-
                         "--no-warnings",
-
+                        "--ignore-no-formats-error",
                         "--playlist-items", "1",
-
-                        "--extractor-args", "youtube:player_client=android,ios,web"
-
                     ]
-
+                    if ext_arg:
+                        cmd.extend(["--extractor-args", ext_arg])
                     res = subprocess.run(
-
                         cmd,
-
                         capture_output=True,
-
                         text=True,
-
                         encoding='utf-8',
-
                         errors='replace',
-
                         timeout=30,
-
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-
                     )
-
                     if res.returncode == 0 and res.stdout.strip():
-
                         info = json.loads(res.stdout)
-
                         if isinstance(info, dict):
-
-                            desc = info.get('description')
-
-                            if desc is not None:
-
-                                return desc
-
+                            return info
                 except Exception:
-
                     pass
 
-
-
         yt_dlp = _ensure_ytdlp()
-
         if yt_dlp:
+            cl_cfg = get_ytdlp_clients_list()
+            cl_candidates = [None]
+            if cl_cfg:
+                cl_candidates.append(cl_cfg)
+            for cl in cl_candidates:
+                ydl_opts = {
+                    'quiet': True,
+                    'no_warnings': True,
+                    'extract_flat': True,
+                    'skip_download': True,
+                    'ignore_no_formats_error': True,
+                    'playlist_items': '1',
+                }
+                if cl:
+                    ydl_opts['extractor_args'] = {'youtube': {'player_client': cl}}
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        info = ydl.extract_info(target_url, download=False)
+                        if isinstance(info, dict):
+                            return info
+                except Exception:
+                    pass
 
-            ydl_opts = {
+        return None
 
-                'quiet': True,
+    def obtener_canal_url(self, target_url: str) -> str:
+        """
+        Obtiene la URL del canal al que pertenece un vídeo o playlist usando CLI externa o librería interna.
+        """
+        info = self._extraer_info_json(target_url)
+        if not info:
+            return ""
+        return (
+            info.get('uploader_url') or
+            info.get('channel_url') or
+            (f"https://www.youtube.com/channel/{info.get('channel_id')}" if info.get('channel_id') else '') or
+            (f"https://www.youtube.com/{info.get('uploader_id')}" if info.get('uploader_id') and str(info.get('uploader_id')).startswith('@') else '') or
+            ""
+        )
 
-                'no_warnings': True,
-
-                'extract_flat': True,
-
-                'skip_download': True,
-
-                'playlist_items': '1',
-
-                'extractor_args': {'youtube': {'player_client': ['android', 'ios', 'web']}}
-
-            }
-
-            try:
-
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-
-                    info = ydl.extract_info(target_url, download=False)
-
-                    if isinstance(info, dict):
-
-                        return info.get('description') or ""
-
-            except Exception:
-
-                pass
-
-        return ""
+    def obtener_descripcion(self, target_url: str) -> str:
+        """
+        Obtiene la descripción completa de un vídeo, lista de reproducción o canal usando CLI externa o librería interna.
+        """
+        info = self._extraer_info_json(target_url)
+        if not info:
+            return ""
+        desc = info.get('description')
+        return desc if desc is not None else ""
 
     @staticmethod
     def _norm_music_text(text: str) -> str:

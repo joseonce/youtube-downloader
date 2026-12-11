@@ -28,7 +28,7 @@ import updater
 
 from config_manager import get_bin_dir, get_app_data_dir, cargar_configuracion
 
-from streaming import get_current_version, check_nightly_version, download_file_with_progress
+from streaming import get_current_version, check_nightly_version, download_file_with_progress, get_ytdlp_download_target
 
 from media_utils import formatear_tamano
 
@@ -306,7 +306,7 @@ class UpdateDialog(wx.Dialog):
 
         download_url = self.info_nightly['download_url']
 
-        dest_exe = os.path.join(get_app_data_dir(), 'yt-dlp.exe')
+        dest_exe = get_ytdlp_download_target()
 
 
 

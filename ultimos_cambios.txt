@@ -1,4 +1,25 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.7)
+Fecha: 11 de Diciembre de 2026
+========================================================================
+
+NOVEDADES Y MEJORAS EN LA VERSIÓN 1.6.7:
+
+1. Corrección en la Obtención de Descripciones y Consultas de Enlaces:
+   - Resuelto el fallo «No hay descripción disponible» provocado por errores
+     de disponibilidad de formatos de vídeo al consultar solo metadatos.
+   - Ahora las consultas de descripción, URL de canal y metadatos de búsqueda
+     utilizan --ignore-no-formats-error y respaldo automático de clientes.
+
+2. Actualización Silenciosa de yt-dlp al Iniciar el Programa:
+   - Corregido el actualizador en segundo plano para que compruebe de forma
+     transparente y silenciosa al arrancar (sin mensajes ni bloqueos) si existe
+     una versión Nightly más reciente de yt-dlp.exe y la reemplace de forma
+     segura y atómica.
+   - Unificada la carpeta de destino entre la actualización automática y la
+     manual para garantizar que siempre se utilice la última versión descargada.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.6)
 Fecha: 10 de Diciembre de 2026
 ========================================================================

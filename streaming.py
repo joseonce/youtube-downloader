@@ -85,32 +85,65 @@ def check_nightly_version():
     raise Exception("No se pudo obtener información de la versión Nightly desde GitHub.")
 
 
+_YTDLP_DOWNLOAD_LOCK = threading.Lock()
+
+
+def get_ytdlp_download_target():
+    """Determina la ruta escribible donde instalar/actualizar yt-dlp.exe."""
+    from config_manager import get_bin_dir, get_app_data_dir
+    current_exe = get_external_ytdlp_exe()
+    if current_exe and os.path.isfile(current_exe):
+        dest_dir = os.path.dirname(current_exe)
+        if os.access(dest_dir, os.W_OK):
+            return current_exe
+
+    bin_dir = get_bin_dir()
+    if os.path.exists(bin_dir) and os.access(bin_dir, os.W_OK):
+        return os.path.join(bin_dir, 'yt-dlp.exe')
+
+    return os.path.join(get_app_data_dir(), 'yt-dlp.exe')
+
+
 def download_file_with_progress(url, dest_path, progress_callback=None):
-    """Descarga un archivo con notificación de progreso por callback."""
-    req = urllib.request.Request(url, headers={'User-Agent': 'YouTubeDownloader-wx-App'})
-    temp_path = dest_path + ".tmp"
-    with urllib.request.urlopen(req, timeout=30) as response:
-        total_size = int(response.headers.get('content-length', 0))
-        downloaded = 0
-        block_size = 65536
-
-        with open(temp_path, 'wb') as f:
-            while True:
-                chunk = response.read(block_size)
-                if not chunk:
-                    break
-                f.write(chunk)
-                downloaded += len(chunk)
-                if progress_callback and total_size > 0:
-                    percent = int((downloaded / total_size) * 100)
-                    progress_callback(percent, downloaded, total_size)
-
-    if os.path.exists(dest_path):
+    """Descarga un archivo con notificación de progreso por callback y reemplazo atómico seguro."""
+    with _YTDLP_DOWNLOAD_LOCK:
+        dest_dir = os.path.dirname(os.path.abspath(dest_path))
+        if dest_dir:
+            os.makedirs(dest_dir, exist_ok=True)
+        req = urllib.request.Request(url, headers={'User-Agent': 'YouTubeDownloader-wx-App'})
+        temp_path = f"{dest_path}.{os.getpid()}.tmp"
         try:
-            os.remove(dest_path)
+            with urllib.request.urlopen(req, timeout=30) as response:
+                total_size = int(response.headers.get('content-length', 0))
+                downloaded = 0
+                block_size = 65536
+
+                with open(temp_path, 'wb') as f:
+                    while True:
+                        chunk = response.read(block_size)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        if progress_callback and total_size > 0:
+                            percent = int((downloaded / total_size) * 100)
+                            progress_callback(percent, downloaded, total_size)
+
+            for intento in range(5):
+                try:
+                    os.replace(temp_path, dest_path)
+                    break
+                except PermissionError:
+                    if intento == 4:
+                        raise
+                    time.sleep(0.5)
         except Exception:
-            pass
-    os.replace(temp_path, dest_path)
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
+            raise
 
 
 _STREAM_CACHE = {}  # { (url_o_id, solo_audio): (stream_url, timestamp) }

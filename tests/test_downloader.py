@@ -366,6 +366,17 @@ def test_youtube_music_paginacion_y_cantidad():
     print(f"  -> Segunda página obtenida con éxito: {len(res_p2)} resultados continuos.")
 
 
+def test_obtener_descripcion_y_canal_con_ignore_formats():
+    print("\n[9/9] Probando extracción de descripción completa y URL de canal sin error de formatos...")
+    from downloader import YouTubeDownloader
+    dl = YouTubeDownloader()
+    desc = dl.obtener_descripcion("https://www.youtube.com/watch?v=jNQXAC9IVRw")
+    assert isinstance(desc, str) and len(desc.strip()) > 0, f"Debe obtener la descripción real del vídeo (obtenido: {desc!r})"
+    ch_url = dl.obtener_canal_url("https://www.youtube.com/watch?v=jNQXAC9IVRw")
+    assert isinstance(ch_url, str) and "youtube.com" in ch_url, f"Debe obtener la URL del canal (obtenido: {ch_url!r})"
+    print(f"  -> Descripción ({len(desc)} chars) y canal ({ch_url}) obtenidos con éxito.")
+
+
 if __name__ == '__main__':
     test_url_detection()
     test_downloader()
@@ -377,4 +388,5 @@ if __name__ == '__main__':
     test_cover_and_metadata_download_options()
     test_buscar_album_canciones()
     test_youtube_music_paginacion_y_cantidad()
+    test_obtener_descripcion_y_canal_con_ignore_formats()
     print("\n[OK] Todas las pruebas de test_downloader.py pasaron satisfactoriamente.")

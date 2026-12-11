@@ -18,7 +18,7 @@ from update_transaction import UPDATE_SCRIPT
 import wx
 import accessibility
 
-APP_VERSION = "1.6.6"
+APP_VERSION = "1.6.7"
 APP_NAME = "Descargador de YouTube"
 CHECK_UPDATE_URL = "https://raw.githubusercontent.com/joseonce/youtube-downloader/main/version.json"
 FALLBACK_UPDATE_URL = "https://buscaapps.com/youtube/version.json"
@@ -421,65 +421,57 @@ def manual_check_for_updates(parent_window):
 
 def check_and_update_ytdlp_silently():
     """
-    Comprueba y actualiza yt-dlp a la última versión Nightly en segundo plano,
+    Comprueba y actualiza yt-dlp a la última versión Nightly al iniciar en segundo plano,
     de manera 100% transparente: sin notificaciones, sin diálogos y sin anuncios de voz.
-    Se ejecuta como máximo 1 vez cada 24 horas.
     """
     try:
-        from config_manager import load_config, save_config, get_bin_dir, get_app_data_dir, get_external_ytdlp_exe
-        from streaming import check_nightly_version, get_current_version, download_file_with_progress
-
-        cfg = load_config()
-        last_check = cfg.get('ultimo_check_ytdlp', 0)
-        now = time.time()
-        # 86400 segundos = 24 horas
-        if (now - last_check) < 86400:
-            return
-
-        cfg['ultimo_check_ytdlp'] = now
-        try:
-            save_config(cfg)
-        except Exception:
-            pass
+        from config_manager import cargar_configuracion, guardar_configuracion
+        from streaming import (
+            check_nightly_version,
+            get_current_version,
+            download_file_with_progress,
+            get_ytdlp_download_target,
+        )
 
         info = check_nightly_version()
         if not info or not info.get('version'):
-            return
+            return False
 
-        v_nightly = info.get('version', '')
-        v_actual = get_current_version()
-        if v_nightly and v_actual and v_nightly == v_actual:
-            return
+        v_nightly = str(info.get('version', '')).strip()
+        v_actual = str(get_current_version() or '').strip()
+
+        if v_nightly and v_actual:
+            if v_nightly == v_actual:
+                return False
+            parsed_nightly = parse_version(v_nightly)
+            parsed_actual = parse_version(v_actual)
+            if parsed_nightly != (0, 0, 0) and parsed_actual != (0, 0, 0) and parsed_actual >= parsed_nightly:
+                return False
 
         download_url = info.get('download_url')
         if not download_url:
-            return
+            return False
 
-        current_exe = get_external_ytdlp_exe()
-        dest_exe = None
-        if current_exe and os.path.isfile(current_exe):
-            dest_dir = os.path.dirname(current_exe)
-            if os.access(dest_dir, os.W_OK):
-                dest_exe = current_exe
-
-        if not dest_exe:
-            bin_dir = get_bin_dir()
-            if os.path.exists(bin_dir) and os.access(bin_dir, os.W_OK):
-                dest_exe = os.path.join(bin_dir, 'yt-dlp.exe')
-            else:
-                dest_exe = os.path.join(get_app_data_dir(), 'yt-dlp.exe')
-
+        dest_exe = get_ytdlp_download_target()
         # Descargar a temporal y reemplazar atómicamente de forma silenciosa
         download_file_with_progress(download_url, dest_exe, progress_callback=None)
+
+        try:
+            cfg = cargar_configuracion()
+            cfg['ultimo_check_ytdlp'] = time.time()
+            guardar_configuracion(cfg)
+        except Exception:
+            pass
+        return True
     except Exception:
-        pass
+        return False
 
 
 def start_background_ytdlp_update():
-    """Inicia el chequeo y actualización de yt-dlp en segundo plano con una pausa inicial prudente."""
+    """Inicia el chequeo y actualización transparente de yt-dlp al arrancar en segundo plano."""
     def _worker():
-        # Pausa de 30 segundos tras el arranque de la app para no interferir con la sesión
-        time.sleep(30.0)
+        # Breve pausa inicial para no competir con el arranque de la interfaz y lector de pantalla
+        time.sleep(3.0)
         check_and_update_ytdlp_silently()
 
     t = threading.Thread(target=_worker, daemon=True)

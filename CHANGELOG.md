@@ -4,6 +4,18 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.7] - 2026-12-11
+
+### Corregido y Mejorado
+- **Descripciones completas y consulta de enlaces más fiables**:
+  - Extraído el helper unificado `_extraer_info_json` con `--ignore-no-formats-error` (y `'ignore_no_formats_error': True`) para `obtener_descripcion` y `obtener_canal_url`, evitando el fallo «No hay descripción disponible» cuando YouTube restringe formatos en ciertos clientes.
+  - Aplicado también `--ignore-no-formats-error` en las consultas de metadatos de `buscar`, `extraer_info_contenedor` y `_extraer_flat_url`.
+- **Actualización automática y transparente de `yt-dlp` al iniciar**:
+  - Corregido el error de importación que impedía ejecutarse a `check_and_update_ytdlp_silently()` y reducida la espera tras el arranque a 3 segundos para comprobar silenciosamente en segundo plano la última versión Nightly al iniciar la app.
+  - Unificada la resolución de ruta de destino (`get_ytdlp_download_target`) y añadido bloqueo con reemplazo atómico seguro (`_YTDLP_DOWNLOAD_LOCK`) en `streaming.py`, `updater.py` y `misc_dialogs.py`.
+
+---
+
 ## [1.6.6] - 2026-12-10
 
 ### Añadido y Mejorado
