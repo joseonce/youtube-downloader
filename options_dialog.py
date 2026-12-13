@@ -50,6 +50,20 @@ class OptionsDialog(wx.Dialog):
         self.btn_examinar.Bind(wx.EVT_BUTTON, self.on_examinar)
         row_dir.Add(self.btn_examinar, 0, wx.ALIGN_CENTER_VERTICAL)
         sizer_folder.Add(row_dir, 0, wx.EXPAND | wx.ALL, 6)
+
+        lbl_music_dir = wx.StaticText(box_folder, label="Carpeta de descargas para YouTube &Music (vacío = subcarpeta 'musica'):")
+        sizer_folder.Add(lbl_music_dir, 0, wx.LEFT | wx.TOP, 6)
+
+        row_music_dir = wx.BoxSizer(wx.HORIZONTAL)
+        self.txt_destino_musica = wx.TextCtrl(box_folder, value=self.config.get('destino_music_dir', ''))
+        if hasattr(self.txt_destino_musica, 'SetHint'):
+            self.txt_destino_musica.SetHint("Subcarpeta 'musica' dentro de la carpeta predeterminada")
+        row_music_dir.Add(self.txt_destino_musica, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+
+        self.btn_examinar_musica = wx.Button(box_folder, label="Examinar &música...")
+        self.btn_examinar_musica.Bind(wx.EVT_BUTTON, self.on_examinar_musica)
+        row_music_dir.Add(self.btn_examinar_musica, 0, wx.ALIGN_CENTER_VERTICAL)
+        sizer_folder.Add(row_music_dir, 0, wx.EXPAND | wx.ALL, 6)
         
         sizer_descargas.Add(sizer_folder, 0, wx.EXPAND | wx.ALL, 8)
         
@@ -307,8 +321,8 @@ class OptionsDialog(wx.Dialog):
         main_sizer.Add(row_btns, 0, wx.ALIGN_RIGHT | wx.RIGHT | wx.BOTTOM, 10)
         
         self.SetSizer(main_sizer)
-        self.SetSize((660, 580))
-        self.SetMinSize((600, 480))
+        self.SetSize((660, 620))
+        self.SetMinSize((600, 520))
         self.CenterOnParent()
         
     def on_toggle_open_folder(self, event):
@@ -349,11 +363,20 @@ class OptionsDialog(wx.Dialog):
         if dlg.ShowModal() == wx.ID_OK:
             self.txt_destino.SetValue(dlg.GetPath())
         dlg.Destroy()
+
+    def on_examinar_musica(self, event):
+        cur = self.txt_destino_musica.GetValue().strip() or self.txt_destino.GetValue().strip() or os.path.expanduser('~')
+        dlg = wx.DirDialog(self, "Seleccionar carpeta de descargas para YouTube Music", defaultPath=cur)
+        if dlg.ShowModal() == wx.ID_OK:
+            self.txt_destino_musica.SetValue(dlg.GetPath())
+        dlg.Destroy()
         
     def on_save(self, event):
         path = self.txt_destino.GetValue().strip()
         if path:
             self.config['destino_dir'] = path
+        if hasattr(self, 'txt_destino_musica'):
+            self.config['destino_music_dir'] = self.txt_destino_musica.GetValue().strip()
         sel_fmt = self.choice_formato.GetSelection()
         self.config['formato_idx'] = sel_fmt
         if hasattr(self, 'formatos_keys') and 0 <= sel_fmt < len(self.formatos_keys):

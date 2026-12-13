@@ -113,7 +113,7 @@ class MainLifecycleMixin:
 
         # Submenú Método de extracción yt-dlp
         menu_metodo = wx.Menu()
-        self.item_metodo_rapido = menu_metodo.AppendRadioItem(1060, "&Rápido / Estándar (Android, iOS, Web)")
+        self.item_metodo_rapido = menu_metodo.AppendRadioItem(1060, "&Rápido / Estándar (Recomendado)")
         self.item_metodo_extendido = menu_metodo.AppendRadioItem(1061, "&Compatibilidad extendida (VisionOS, TV - directos finalizados)")
         self.item_metodo_default = menu_metodo.AppendRadioItem(1062, "&Predeterminado de yt-dlp (sin restricciones)")
         menu_opciones.AppendSubMenu(menu_metodo, "&Método de extracción yt-dlp (si falla un vídeo)")
@@ -315,6 +315,7 @@ class MainLifecycleMixin:
             sound_manager.set_audio_device(self.config.get('audio_output_device', ''))
             accessibility.set_modo_locuciones(self.config.get('modo_locuciones', 'auto'))
             self.destino_dir = self.config.get('destino_dir', self.destino_dir)
+            self.destino_music_dir = (self.config.get('destino_music_dir') or '').strip()
             
             target_key = self.config.get('formato_key', '')
             if target_key:

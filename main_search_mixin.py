@@ -3,6 +3,7 @@ Mixin de búsqueda y navegación para MainFrame.
 """
 
 import os
+import re
 import sys
 import threading
 import time

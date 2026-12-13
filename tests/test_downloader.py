@@ -377,6 +377,94 @@ def test_obtener_descripcion_y_canal_con_ignore_formats():
     print(f"  -> Descripción ({len(desc)} chars) y canal ({ch_url}) obtenidos con éxito.")
 
 
+def test_busqueda_canal_handle_y_descarga_fallback_extractor_args():
+    print("\n[10/10] Probando búsqueda de canal @handle en UI (import re) y fallback de descarga sin --extractor-args...")
+    import threading
+    import tempfile
+    from unittest.mock import patch, MagicMock
+    import wx
+    import main_search_mixin
+    from media_utils import identificar_tipo_url
+    from downloader import YouTubeDownloader
+
+    # 1. Validar que identificar_tipo_url detecta @handle y URL de canal, y ejecutar_busqueda_canal_videos no falla con NameError: re
+    assert identificar_tipo_url("https://www.youtube.com/@Cegatos") == "canal"
+    assert hasattr(main_search_mixin, "re"), "main_search_mixin debe importar re"
+
+    class _FakeSearchHost(main_search_mixin.MainSearchMixin):
+        pass
+
+    app = wx.App.Get() or wx.App(False)
+    host = _FakeSearchHost()
+    host.config = {'max_results': 25}
+    host.is_searching = False
+    host.resultados = []
+    host.btn_buscar = MagicMock()
+    host.btn_siguientes = MagicMock()
+    host.status_bar = MagicMock()
+    host.lbl_progreso_detalle = MagicMock()
+    host.downloader = MagicMock()
+    host.downloader.buscar_canal_videos.return_value = [{'title': 'Ep 39', 'channel': 'Desconocido'}]
+    host.downloader.last_container_title = 'Cegatos - Videos'
+
+    capturado = {}
+    def _fake_call_after(fn, *args):
+        capturado['fn'] = fn
+        capturado['args'] = args
+
+    def _sync_thread(*args, **kwargs):
+        target = kwargs.get('target') or args[0]
+        t = MagicMock()
+        t.start = lambda: target()
+        return t
+
+    with patch('main_search_mixin.accessibility'), \
+         patch('main_search_mixin.sound_manager'), \
+         patch('main_search_mixin.wx.CallAfter', side_effect=_fake_call_after), \
+         patch('main_search_mixin.threading.Thread', side_effect=_sync_thread):
+        host.ejecutar_busqueda_canal_videos("https://www.youtube.com/@Cegatos")
+
+    assert capturado.get('fn') == host._on_search_completed, f"Debió completar sin error, recibido: {capturado}"
+    assert host.current_channel_title == 'Cegatos'
+    assert capturado['args'][0][0]['channel'] == 'Cegatos'
+
+    # 2. Validar fallback de descarga cuando --extractor-args falla con 'Requested format is not available'
+    dl = YouTubeDownloader()
+    llamadas_cmd = []
+    def fake_popen(cmd, *args, **kwargs):
+        llamadas_cmd.append(list(cmd))
+        proc = MagicMock()
+        if '--extractor-args' in cmd:
+            proc.stdout = iter(["ERROR: [youtube] b-iPTjzpIyY: Requested format is not available.\n"])
+            proc.returncode = 1
+        else:
+            proc.stdout = iter(["[download] Destination: Ep39.mp3\n", "[download] 100.0% of 10.00MiB at 2.00MiB/s ETA 00:00\n"])
+            proc.returncode = 0
+        return proc
+
+    done_ev = threading.Event()
+    ok_res = []
+    err_res = []
+    with tempfile.TemporaryDirectory() as tmpd:
+        with patch('downloader.get_external_ytdlp_exe', return_value='yt-dlp.exe'), \
+             patch('config_manager.get_ytdlp_extractor_args', return_value='youtube:player_client=android,ios,web'), \
+             patch('downloader.subprocess.Popen', side_effect=fake_popen):
+            dl.descargar(
+                "https://www.youtube.com/watch?v=b-iPTjzpIyY",
+                "audio_mp3_192",
+                tmpd,
+                on_finished=lambda i: (ok_res.append(i), done_ev.set()),
+                on_error=lambda e, cancelled=False: (err_res.append(e), done_ev.set())
+            )
+            assert done_ev.wait(5)
+
+    assert len(llamadas_cmd) == 2, f"Debió reintentar sin --extractor-args: {llamadas_cmd}"
+    assert '--extractor-args' in llamadas_cmd[0]
+    assert '--extractor-args' not in llamadas_cmd[1]
+    assert len(ok_res) == 1 and not err_res, f"Debió completar sin error: ok={ok_res}, err={err_res}"
+    print("  -> Búsqueda @Cegatos sin NameError y fallback de descarga validados con éxito.")
+
+
 if __name__ == '__main__':
     test_url_detection()
     test_downloader()
@@ -389,4 +477,5 @@ if __name__ == '__main__':
     test_buscar_album_canciones()
     test_youtube_music_paginacion_y_cantidad()
     test_obtener_descripcion_y_canal_con_ignore_formats()
+    test_busqueda_canal_handle_y_descarga_fallback_extractor_args()
     print("\n[OK] Todas las pruebas de test_downloader.py pasaron satisfactoriamente.")

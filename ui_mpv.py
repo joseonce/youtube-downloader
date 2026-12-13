@@ -219,6 +219,7 @@ def create_mpv_player(wid=None, hwdec='auto', audio_device=None, ytdl=True):
         'keep_open': 'yes',
         'input_default_bindings': False,
         'input_vo_keyboard': False,
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         'log_file': mpv_log_file,
         'msg_level': 'all=v',
     }
@@ -264,8 +265,6 @@ def create_mpv_player(wid=None, hwdec='auto', audio_device=None, ytdl=True):
         ext_arg = get_ytdlp_extractor_args()
         if ext_arg:
             raw_opts['extractor-args'] = ext_arg
-        else:
-            raw_opts['extractor-args'] = 'youtube:player_client=android,ios,web'
         try:
             player['ytdl-raw-options'] = raw_opts
         except Exception as e_ytdl:

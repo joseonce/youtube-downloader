@@ -1455,6 +1455,51 @@ def test_mostrar_canciones_mismo_album_ui():
     print("  -> Acción 'Canciones del mismo álbum' y visualización de pistas en la UI validada con éxito.")
 
 
+def test_carpeta_descarga_youtube_music_en_opciones():
+    print("\n[17/17] Probando configuración de carpeta dedicada para descargas de YouTube Music...")
+    import tempfile
+    from unittest.mock import patch
+    import wx
+    import ui
+    import options_dialog
+    import config_manager
+
+    app = wx.App.Get() or wx.App(False)
+    with tempfile.TemporaryDirectory() as tmp_base, tempfile.TemporaryDirectory() as tmp_music:
+        cfg_mock = dict(config_manager.DEFAULT_CONFIG)
+        cfg_mock['destino_dir'] = tmp_base
+        cfg_mock['destino_music_dir'] = tmp_music
+
+        with patch('options_dialog.cargar_configuracion', return_value=dict(cfg_mock)), \
+             patch('options_dialog.guardar_configuracion') as mock_save, \
+             patch('options_dialog.accessibility.speak'):
+            dlg = options_dialog.OptionsDialog(None)
+            assert dlg.txt_destino_musica.GetValue() == tmp_music
+
+            # Guardar manteniendo la carpeta personalizada
+            dlg.on_save(None)
+            assert mock_save.call_args[0][0]['destino_music_dir'] == tmp_music
+
+            # Limpiar el campo debe guardar '' para volver a usar la subcarpeta 'musica'
+            dlg.txt_destino_musica.SetValue("   ")
+            dlg.on_save(None)
+            assert mock_save.call_args[0][0]['destino_music_dir'] == ""
+            dlg.Destroy()
+
+        with patch('ui.cargar_configuracion', return_value=dict(cfg_mock)):
+            frame = ui.MainFrame()
+            frame.choice_tipo_busqueda.SetSelection(3)  # YouTube Music
+            assert frame.get_carpeta_raiz_descarga() == tmp_music
+
+            # Sin carpeta específica configurada, vuelve a usar <destino_dir>/musica
+            frame.destino_music_dir = ""
+            frame.config['destino_music_dir'] = ""
+            assert frame.get_carpeta_raiz_descarga() == os.path.join(tmp_base, "musica")
+            frame.Destroy()
+
+    print("  -> Carpeta de descarga de YouTube Music configurable validada con éxito.")
+
+
 if __name__ == '__main__':
     test_gui_init_and_selection()
     test_config_persistence_and_paths()
@@ -1472,6 +1517,7 @@ if __name__ == '__main__':
     test_favoritos_mixtos_columnas_y_menu_contextual()
     test_recalculo_columnas_al_eliminar_favoritos()
     test_mostrar_canciones_mismo_album_ui()
+    test_carpeta_descarga_youtube_music_en_opciones()
     print("\n[OK] Todas las pruebas de test_ui.py pasaron satisfactoriamente.")
     import os
     os._exit(0)

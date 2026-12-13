@@ -877,6 +877,186 @@ def test_normalizar_volumen_reproductor():
     print("  -> Opción y filtro de normalización de volumen validados con éxito.")
 
 
+def test_reproduccion_flujo_dual_sin_formato_combinado():
+    print("\n[Extra] Probando reproducción dual (vídeo+audio separados) para vídeos sin formato combinado...")
+    import time
+    import wx
+    import streaming
+    from player_dialog import VideoPreviewDialog
+
+    # 1. Vídeo sin formato combinado (solo streams DASH/HLS separados como b-iPTjzpIyY)
+    info_separado = {
+        'formats': [
+            {'format_id': '251', 'url': 'https://cdn.example/audio.opus', 'vcodec': 'none', 'acodec': 'opus', 'protocol': 'https', 'abr': 160},
+            {'format_id': '614', 'url': 'https://cdn.example/video.m3u8', 'vcodec': 'vp09', 'acodec': 'none', 'protocol': 'm3u8_native', 'height': 1080},
+            {'format_id': '398', 'url': 'https://cdn.example/video720.mp4', 'vcodec': 'av01', 'acodec': 'none', 'protocol': 'https', 'height': 720},
+        ]
+    }
+    v_u, a_u = streaming._seleccionar_streams_desde_info(info_separado, solo_audio=False)
+    assert v_u == 'https://cdn.example/video720.mp4'
+    assert a_u == 'https://cdn.example/audio.opus'
+
+    # En modo solo audio no debe adjuntar audio extra
+    a_solo, ext_solo = streaming._seleccionar_streams_desde_info(info_separado, solo_audio=True)
+    assert a_solo == 'https://cdn.example/audio.opus'
+    assert ext_solo is None
+
+    # 2. Verificar que _start_mpv_playback asigna y limpia audio-files en MPV según el flujo
+    app = wx.App.Get() or wx.App(False)
+    with streaming._STREAM_CACHE_LOCK:
+        streaming._EXTRA_AUDIO_CACHE['https://cdn.example/v_dual'] = ('https://cdn.example/a_dual', time.time())
+        streaming._EXTRA_AUDIO_CACHE.pop('https://cdn.example/v_single', None)
+
+    class DummyMPV:
+        def __init__(self):
+            self.props = {}
+            self.played = []
+            self.vid = 'auto'
+            self.pause = False
+            self.volume = 100
+            self.speed = 1.0
+        def __setitem__(self, k, v):
+            self.props[k] = v
+        def __getitem__(self, k):
+            return self.props.get(k)
+        def play(self, url):
+            self.played.append(url)
+        def terminate(self):
+            pass
+
+    dlg = VideoPreviewDialog(None, {'id': 'dual1', 'title': 'Test Dual', 'url': 'https://youtube.com/watch?v=b-iPTjzpIyY'})
+    dlg.Show(False)
+    try:
+        dummy = DummyMPV()
+        orig_mpv = dlg.mpv_player
+        dlg.mpv_player = dummy
+        dlg.show_video = True
+
+        dlg._start_mpv_playback('https://cdn.example/v_dual')
+        assert dummy.props.get('audio-files') == ['https://cdn.example/a_dual']
+        assert dummy.played[-1] == 'https://cdn.example/v_dual'
+
+        # Al cambiar a un flujo único combinado, audio-files debe limpiarse a []
+        dlg._start_mpv_playback('https://cdn.example/v_single')
+        assert dummy.props.get('audio-files') == []
+        assert dummy.played[-1] == 'https://cdn.example/v_single'
+        dlg.mpv_player = orig_mpv
+    finally:
+        with streaming._STREAM_CACHE_LOCK:
+            streaming._EXTRA_AUDIO_CACHE.pop('https://cdn.example/v_dual', None)
+        dlg.on_cleanup()
+        dlg.Destroy()
+
+    print("  -> Reproducción dual y limpieza de audio-files validadas con éxito.")
+
+
+def test_recuperacion_hls_y_ytdl_dinamico():
+    print("Probando selección preferir_hls, invalidación de caché y recuperación HLS en reproductor...")
+    from unittest.mock import patch, MagicMock
+    import threading
+    import wx
+    import streaming
+    from player_dialog import VideoPreviewDialog
+
+    # 1. _seleccionar_streams_desde_info con preferir_hls=True
+    info_mixto = {
+        'formats': [
+            {'format_id': '140', 'url': 'https://cdn/audio_https.m4a', 'protocol': 'https', 'vcodec': 'none', 'acodec': 'mp4a.40.2', 'abr': 128},
+            {'format_id': '136', 'url': 'https://cdn/video_https.mp4', 'protocol': 'https', 'vcodec': 'avc1', 'acodec': 'none', 'height': 720, 'tbr': 1500},
+            {'format_id': '233', 'url': 'https://cdn/audio_hls.m3u8', 'protocol': 'm3u8_native', 'vcodec': 'none', 'acodec': 'mp4a.40.2', 'abr': 48},
+            {'format_id': '234', 'url': 'https://cdn/audio_hls_hq.m3u8', 'protocol': 'm3u8_native', 'vcodec': 'none', 'acodec': 'mp4a.40.2', 'abr': 128},
+            {'format_id': '230', 'url': 'https://cdn/video_hls.m3u8', 'protocol': 'm3u8_native', 'vcodec': 'avc1', 'acodec': 'none', 'height': 480, 'tbr': 900},
+        ]
+    }
+    p_url, e_url = streaming._seleccionar_streams_desde_info(info_mixto, solo_audio=False, preferir_hls=True)
+    assert p_url == 'https://cdn/video_hls.m3u8', f"Esperado video HLS, obtenido: {p_url}"
+    assert e_url == 'https://cdn/audio_hls_hq.m3u8', f"Esperado audio HLS HQ, obtenido: {e_url}"
+
+    p_aud, e_aud = streaming._seleccionar_streams_desde_info(info_mixto, solo_audio=True, preferir_hls=True)
+    assert p_aud == 'https://cdn/audio_hls_hq.m3u8', f"Esperado solo audio HLS HQ, obtenido: {p_aud}"
+    assert e_aud is None
+
+    # 2. invalidar_cache_streaming limpia _STREAM_CACHE y _EXTRA_AUDIO_CACHE
+    url_test = "https://www.youtube.com/watch?v=testHLS1234"
+    streaming._STREAM_CACHE[(url_test, True)] = ("https://cached/audio", 9999999999.0)
+    streaming._STREAM_CACHE[(url_test, False)] = ("https://cached/video", 9999999999.0)
+    streaming._EXTRA_AUDIO_CACHE["https://cached/video"] = "https://cached/extra_audio"
+    streaming.invalidar_cache_streaming(url_test)
+    assert (url_test, True) not in streaming._STREAM_CACHE
+    assert (url_test, False) not in streaming._STREAM_CACHE
+    assert "https://cached/video" not in streaming._EXTRA_AUDIO_CACHE
+
+    # 3. _start_mpv_playback ajusta ytdl=False para googlevideo y True para watch URL
+    app = wx.App.Get() or wx.App(False)
+    class _FakeMPV(dict):
+        def __init__(self):
+            super().__init__()
+            self.played = []
+            self.vid = 'auto'
+            self.pause = False
+            self.volume = 80
+            self.speed = 1.0
+        def __bool__(self):
+            return True
+        def play(self, url):
+            self.played.append(url)
+
+    dlg = VideoPreviewDialog.__new__(VideoPreviewDialog)
+    dlg.mpv_player = _FakeMPV()
+    dlg.videos = [{'title': 'Video Prueba', 'url': url_test}]
+    dlg.current_index = 0
+    dlg.show_video = False
+    dlg._is_closing = False
+    dlg.playback_speed = 1.0
+    dlg.audio_output_device = ''
+    dlg._playback_generation = 1
+    dlg._hls_retried_for_track = False
+    dlg._prefetched_streams = {}
+    dlg.slider_vol = MagicMock()
+    dlg.slider_vol.GetValue.return_value = 80
+    dlg.lbl_status = MagicMock()
+    dlg.btn_play_pause = MagicMock()
+    dlg.timer = MagicMock()
+
+    with patch('player_dialog.obtener_audio_acompanante', return_value=None), \
+         patch('player_dialog.resolve_mpv_audio_device', return_value='auto'), \
+         patch.object(dlg, '_trigger_prefetch_pipeline'):
+        dlg._start_mpv_playback("https://rr1---sn.googlevideo.com/videoplayback?expire=1")
+        assert dlg.mpv_player.get('ytdl') is False
+        dlg._start_mpv_playback("https://www.youtube.com/watch?v=testHLS1234")
+        assert dlg.mpv_player.get('ytdl') is True
+
+    # 4. _handle_mpv_load_error invalida caché, reintenta con preferir_hls=True y forzar_refresco=True una vez, luego _on_play_error
+    dlg.mpv_player = _FakeMPV()
+    with patch('player_dialog.invalidar_cache_streaming') as mock_inv, \
+         patch('player_dialog.obtener_url_streaming', return_value="https://cdn/hls_ok.m3u8") as mock_obt, \
+         patch('player_dialog.wx.CallAfter') as mock_call_after, \
+         patch.object(dlg, '_on_play_error') as mock_err:
+        def sync_thread(*args, **kwargs):
+            target = kwargs.get('target') or (args[0] if args else None)
+            t = MagicMock()
+            t.start = lambda: target() if target else None
+            return t
+
+        with patch('player_dialog.threading.Thread', side_effect=sync_thread):
+            dlg._handle_mpv_load_error(1)
+
+        assert dlg._hls_retried_for_track is True
+        mock_inv.assert_called_once_with(url_test)
+        mock_obt.assert_called_once()
+        _, kw = mock_obt.call_args
+        assert kw.get('forzar_refresco') is True
+        assert kw.get('preferir_hls') is True
+        mock_call_after.assert_called_with(dlg._start_mpv_playback, "https://cdn/hls_ok.m3u8")
+        mock_err.assert_not_called()
+
+        # Segundo error en el mismo track -> debe invocar _on_play_error sin reintentar
+        dlg._handle_mpv_load_error(1)
+        mock_err.assert_called_once()
+
+    print("  -> Recuperación HLS y ytdl dinámico validados con éxito.")
+
+
 if __name__ == '__main__':
     test_video_player_continuous_logic()
     test_reproductor_shuffle_stop_y_atajos()
@@ -890,4 +1070,6 @@ if __name__ == '__main__':
     test_atajos_flechas_seek_10_segundos()
     test_boton_favorito_tabulable_y_etiqueta()
     test_normalizar_volumen_reproductor()
+    test_reproduccion_flujo_dual_sin_formato_combinado()
+    test_recuperacion_hls_y_ytdl_dinamico()
     print("\n[OK] Todas las pruebas de test_player.py pasaron satisfactoriamente.")

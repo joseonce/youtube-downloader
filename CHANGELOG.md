@@ -4,6 +4,21 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.8] - 2026-12-13
+
+### Añadido y Mejorado
+- **Carpeta de descarga configurable para YouTube Music**:
+  - Nueva opción en *Opciones y Preferencias* (pestaña *Descargas*) para elegir una carpeta específica para descargas de YouTube Music (`destino_music_dir`).
+  - Si se deja vacía, conserva automáticamente el comportamiento por defecto (subcarpeta `musica` dentro de la carpeta de descargas general).
+- **Reproducción en MPV más rápida y resistente**:
+  - Priorización de códecs compatibles por hardware (`avc1`/H.264) y deduplicación de consultas simultáneas en `streaming.py` para acelerar el arranque de reproducción.
+  - Desactivación de `ytdl` sobre URLs directas ya resueltas y recuperación automática a flujo HLS (`m3u8_native`) con invalidación de caché si MPV recibe error HTTP al abrir el stream.
+- **Corrección en búsqueda de canales y fallback de descargas**:
+  - Resuelto el error al buscar directamente enlaces de canal con `@handle` en la ventana principal (`import re` en `main_search_mixin.py`).
+  - Actualizado el método de extracción *Rápido / Estándar* (`default,-android_vr`) y añadido reintento automático sin `--extractor-args` en `YouTubeDownloader.descargar` ante errores de formatos no disponibles.
+
+---
+
 ## [1.6.7] - 2026-12-11
 
 ### Corregido y Mejorado

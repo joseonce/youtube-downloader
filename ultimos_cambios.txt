@@ -1,4 +1,29 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.8)
+Fecha: 13 de Diciembre de 2026
+========================================================================
+
+NOVEDADES Y MEJORAS EN LA VERSIÓN 1.6.8:
+
+1. Carpeta de Descarga Configurable para YouTube Music:
+   - Añadida en Opciones y Preferencias (pestaña Descargas) una ruta
+     independiente para guardar las descargas de YouTube Music.
+   - Si se deja el campo vacío, continúa utilizándose automáticamente la
+     subcarpeta 'musica' dentro de la carpeta de descargas general.
+
+2. Reproducción Más Rápida y Recuperación Automática HLS:
+   - Priorización de códecs H.264 compatibles por hardware y deduplicación
+     de consultas concurrentes para reducir el tiempo de arranque.
+   - Recuperación automática a flujo HLS (m3u8_native) con limpieza de
+     caché si MPV encuentra un error de acceso (como HTTP 403) en el
+     flujo directo.
+
+3. Corrección en Búsqueda de Canales y Descargas con Formatos Restringidos:
+   - Corregido el error al buscar directamente enlaces de canal (@usuario).
+   - Añadido respaldo automático sin restricciones de cliente al descargar
+     cuando yt-dlp notifica que el formato solicitado no está disponible.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.7)
 Fecha: 11 de Diciembre de 2026
 ========================================================================

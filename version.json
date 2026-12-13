@@ -1,10 +1,13 @@
 {
-  "version": "1.6.7",
+  "version": "1.6.8",
   "name": "Descargador de YouTube",
-  "date": "2026-12-11",
+  "date": "2026-12-13",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
   "fallback_url": "https://buscaapps.com/youtube/YouTubeDownloader.zip",
   "changelog": [
+    "v1.6.8: Carpeta de descarga dedicada y configurable en Opciones y Preferencias para YouTube Music (mantiene la subcarpeta 'musica' si se deja vacía).",
+    "v1.6.8: Reproducción más rápida y recuperación automática a flujo HLS en MPV cuando un stream directo devuelve error de conexión o HTTP 403.",
+    "v1.6.8: Corrección en la búsqueda directa de enlaces de canal (@usuario) y reintento automático de descargas con clientes alternativos cuando falla el selector rápido.",
     "v1.6.7: Corrección de extracción de descripciones completas y consulta directa de enlaces sin fallos por restricciones de formatos (--ignore-no-formats-error).",
     "v1.6.7: Activación efectiva y transparente de la actualización automática de yt-dlp Nightly en segundo plano al iniciar la aplicación.",
     "v1.6.7: Unificación segura de la ruta de descarga y reemplazo atómico de yt-dlp.exe entre la comprobación automática y el diálogo manual.",

@@ -1117,7 +1117,8 @@ class MainListEventsMixin:
 
     def on_abrir_carpeta(self, event=None, target_path=None):
 
-        path = target_path or getattr(self, 'destino_descarga_actual', None) or self.destino_dir
+        default_dir = self.get_carpeta_raiz_descarga() if hasattr(self, 'get_carpeta_raiz_descarga') else self.destino_dir
+        path = target_path or getattr(self, 'destino_descarga_actual', None) or default_dir
 
         if not os.path.exists(path):
 

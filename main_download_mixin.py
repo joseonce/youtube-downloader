@@ -64,7 +64,12 @@ class MainDownloadMixin:
                     break
 
         if is_music:
-            music_dir = os.path.join(base, "musica")
+            custom_music = (
+                getattr(self, 'destino_music_dir', '') or
+                (getattr(self, 'config', {}) or {}).get('destino_music_dir') or
+                ''
+            ).strip()
+            music_dir = custom_music if custom_music else os.path.join(base, "musica")
             try:
                 os.makedirs(music_dir, exist_ok=True)
             except Exception:

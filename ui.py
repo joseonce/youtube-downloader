@@ -159,6 +159,7 @@ class MainFrame(
         default_downloads = os.path.join(user_home, "Downloads") if os.path.exists(os.path.join(user_home, "Downloads")) else user_home
         cfg_destino = (self.config.get('destino_dir') or '').strip()
         self.destino_dir = cfg_destino if cfg_destino else default_downloads
+        self.destino_music_dir = (self.config.get('destino_music_dir') or '').strip()
         self.last_selected_row = -1
         self.engine_idx = 0
         self.current_engine = ENGINES_MAP[0][0]

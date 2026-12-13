@@ -66,7 +66,9 @@ from streaming import (
     check_nightly_version,
     download_file_with_progress,
     precargar_stream_en_segundo_plano,
-    obtener_url_streaming
+    obtener_url_streaming,
+    obtener_audio_acompanante,
+    invalidar_cache_streaming
 )
 
 
@@ -131,7 +133,7 @@ class YouTubeDownloader(YouTubeSearchMixin):
                     outtmpl = os.path.join(destino, '%(title)s.%(ext)s')
                     from config_manager import get_ytdlp_extractor_args, get_ytdlp_clients_list
                     ext_arg = get_ytdlp_extractor_args(override=getattr(self, '_metodo_override', None))
-                    base_args = [
+                    base_args_common = [
                         custom_exe,
                         url,
                         "--output", outtmpl,
@@ -139,12 +141,10 @@ class YouTubeDownloader(YouTubeSearchMixin):
                         "--no-warnings",
                         "--replace-in-metadata", "title", r"(?i)\.(mp4|flv|mkv|webm|avi|wmv|mov|m4v|3gp|vob|ogv|divx|mp3|m4a|aac|wav|flac|ogg|opus|wma)$", ""
                     ]
-                    if ext_arg:
-                        base_args.extend(["--extractor-args", ext_arg])
 
                     ffmpeg_dir = get_ffmpeg_dir()
                     if ffmpeg_dir:
-                        base_args.extend(["--ffmpeg-location", ffmpeg_dir])
+                        base_args_common.extend(["--ffmpeg-location", ffmpeg_dir])
 
                     if formato == 'audio_mp3_192':
                         fmt_args = ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "192K"]
@@ -176,8 +176,12 @@ class YouTubeDownloader(YouTubeSearchMixin):
                         elif caratula_modo == 'ninguna':
                             fmt_args.extend(["--no-embed-thumbnail", "--no-write-thumbnail"])
 
-                    def _run_download_process(extra_args):
-                        cmd = base_args + extra_args + fmt_args
+                    def _run_download_process(extra_args, candidate_ext_arg=None):
+                        cmd = list(base_args_common)
+                        if candidate_ext_arg:
+                            cmd.extend(["--extractor-args", candidate_ext_arg])
+                        cmd.extend(extra_args)
+                        cmd.extend(fmt_args)
                         proc = subprocess.Popen(
                             cmd,
                             stdin=subprocess.DEVNULL,
@@ -254,7 +258,14 @@ class YouTubeDownloader(YouTubeSearchMixin):
 
                         return proc.returncode, last_output_lines, detected_file
 
-                    returncode, last_output_lines, detected_file = _run_download_process([])
+                    ext_candidates = [ext_arg, None] if ext_arg else [None]
+                    returncode = 1
+                    last_output_lines = []
+                    detected_file = ""
+                    for cand_ext in ext_candidates:
+                        returncode, last_output_lines, detected_file = _run_download_process([], candidate_ext_arg=cand_ext)
+                        if returncode == 0:
+                            break
 
 
 
@@ -348,8 +359,9 @@ class YouTubeDownloader(YouTubeSearchMixin):
                     'quiet': True,
                     'no_warnings': True,
                     'parse_metadata': {'pre_process': [('title', r'(?i)\.(mp4|flv|mkv|webm|avi|wmv|mov|m4v|3gp|vob|ogv|divx|mp3|m4a|aac|wav|flac|ogg|opus|wma)$', '')]},
-                    'extractor_args': {'youtube': {'player_client': ['android', 'ios', 'web']}},
                 }
+                from config_manager import get_ytdlp_clients_list
+                clients_cfg = get_ytdlp_clients_list(override=getattr(self, '_metodo_override', None))
 
                 if formato == 'audio_mp3_192':
                     ydl_opts.update({
@@ -437,11 +449,24 @@ class YouTubeDownloader(YouTubeSearchMixin):
                         on_error(err_msg, cancelled=False)
                     return
 
-                try:
-                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                        info = ydl.extract_info(url, download=True)
-                except Exception:
-                    raise
+                client_candidates = [clients_cfg, None] if clients_cfg else [None]
+                info = None
+                last_py_err = None
+                for cl in client_candidates:
+                    opts_try = dict(ydl_opts)
+                    if cl:
+                        opts_try['extractor_args'] = {'youtube': {'player_client': cl}}
+                    try:
+                        with yt_dlp.YoutubeDL(opts_try) as ydl:
+                            info = ydl.extract_info(url, download=True)
+                        last_py_err = None
+                        break
+                    except Exception as e_py:
+                        last_py_err = e_py
+                        if self._cancel_requested or "Descarga cancelada" in str(e_py):
+                            raise
+                if last_py_err is not None:
+                    raise last_py_err
 
                 titulo = limpiar_extension_titulo(info.get('title', 'Vídeo'))
                 req_downloads = info.get('requested_downloads')

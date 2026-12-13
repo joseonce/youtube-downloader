@@ -12,6 +12,7 @@ import webbrowser
 
 DEFAULT_CONFIG = {
     'destino_dir': '',
+    'destino_music_dir': '',
     'formato_idx': 0,
     'formato_key': 'video_best',
     'engine_idx': 0,
@@ -76,9 +77,9 @@ MODOS_CARATULA = [
 METODOS_EXTRACCION = {
     'rapido': {
         'id': 'rapido',
-        'nombre': 'Rápido / Estándar (Android, iOS, Web - Recomendado)',
-        'extractor_args': 'youtube:player_client=android,ios,web',
-        'clients_list': ['android', 'ios', 'web'],
+        'nombre': 'Rápido / Estándar (Recomendado)',
+        'extractor_args': 'youtube:player_client=default,-android_vr',
+        'clients_list': ['default', '-android_vr'],
     },
     'extendido': {
         'id': 'extendido',
@@ -281,6 +282,7 @@ def cargar_configuracion():
 
     if not config.get('destino_dir') or not str(config['destino_dir']).strip():
         config['destino_dir'] = downloads_dir
+    config['destino_music_dir'] = str(config.get('destino_music_dir') or '').strip()
 
     # Sincronización y migración retrocompatible de formato_key y formato_idx
     if 'formato_key' not in config:

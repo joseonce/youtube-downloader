@@ -12,7 +12,7 @@ import wx
 import accessibility
 import sound_manager
 from config_manager import cargar_configuracion, guardar_configuracion
-from streaming import obtener_url_streaming, precargar_stream_en_segundo_plano
+from streaming import obtener_url_streaming, obtener_audio_acompanante, invalidar_cache_streaming, precargar_stream_en_segundo_plano
 from media_utils import formatear_duracion, formatear_visitas, limpiar_extension_titulo
 from ui_mpv import get_mpv_module, init_mpv_env, create_mpv_player, log_playback, resolve_mpv_audio_device
 from player_controls_mixin import PlayerControlsMixin, MPVPlayerCompatFacade
@@ -366,15 +366,73 @@ class VideoPreviewDialog(PlayerControlsMixin, wx.Frame):
                         error = getattr(ev_data, 'error', None)
                         if reason or error:
                             log_playback(f"MPV evento 'end-file': reason={reason}, error={error}", level="WARNING" if error else "DEBUG")
+                        is_load_error = (
+                            reason == 4 or
+                            str(reason).lower() in ('4', 'error', "b'error'") or
+                            (isinstance(error, int) and error < 0)
+                        )
+                        if is_load_error and not getattr(self, '_is_closing', False) and wx.GetApp():
+                            gen = getattr(self, '_playback_generation', 0)
+                            wx.CallAfter(self._handle_mpv_load_error, gen)
                     except Exception:
                         pass
         except Exception as e_obs:
             log_playback(f"Error configurando observadores MPV: {e_obs}", level="WARNING")
 
+    def _handle_mpv_load_error(self, attempt_gen):
+        """Reintenta automáticamente con flujo HLS si MPV falla al abrir el stream directo (ej. HTTP 403)."""
+        if getattr(self, '_is_closing', False):
+            return
+        if attempt_gen != getattr(self, '_playback_generation', 0):
+            return
+
+        if hasattr(self, 'timer') and self.timer.IsRunning():
+            self.timer.Stop()
+
+        target_url = self.video.get('url') or self.video.get('id', '')
+        if target_url:
+            invalidar_cache_streaming(target_url)
+            self._prefetched_streams.pop(target_url, None)
+
+        if getattr(self, '_hls_retried_for_track', False) or not target_url:
+            self._on_play_error("No se pudo reproducir el flujo multimedia (el servidor rechazó o cerró la conexión).")
+            return
+
+        self._hls_retried_for_track = True
+        solo_audio = not self.show_video
+        log_playback(f"_handle_mpv_load_error: Reintentando '{target_url}' con flujo HLS (solo_audio={solo_audio})")
+        try:
+            self.lbl_status.SetLabel("Reintentando reproducción con flujo alternativo...")
+        except Exception:
+            pass
+
+        def _retry_worker():
+            try:
+                stream_url = obtener_url_streaming(
+                    target_url,
+                    solo_audio=solo_audio,
+                    forzar_refresco=True,
+                    preferir_hls=True
+                )
+                if not getattr(self, '_is_closing', False) and wx.GetApp():
+                    if stream_url:
+                        self._prefetched_streams[target_url] = stream_url
+                        wx.CallAfter(self._start_mpv_playback, stream_url)
+                    else:
+                        wx.CallAfter(self._on_play_error, "No se pudo obtener un flujo alternativo válido.")
+            except Exception as e_retry:
+                log_playback(f"_handle_mpv_load_error excepción: {e_retry}", level="ERROR", exc=e_retry)
+                if not getattr(self, '_is_closing', False) and wx.GetApp():
+                    wx.CallAfter(self._on_play_error, str(e_retry))
+
+        threading.Thread(target=_retry_worker, daemon=True).start()
+
     def load_and_play_current(self):
         if not self.videos or getattr(self, '_is_closing', False):
             return
 
+        self._playback_generation = getattr(self, '_playback_generation', 0) + 1
+        self._hls_retried_for_track = False
         self._update_ui_state()
         self._prefetch_triggered = False
         if hasattr(self, '_prefetch_timer') and self._prefetch_timer and self._prefetch_timer.IsRunning():
@@ -526,7 +584,17 @@ class VideoPreviewDialog(PlayerControlsMixin, wx.Frame):
                     pass
 
             vol = float(self.slider_vol.GetValue())
-            log_playback(f"_start_mpv_playback: Invocando play() con stream_url='{stream_url[:120]}...', vid={getattr(self.mpv_player, 'vid', None)}, vol={vol}")
+            extra_audio = obtener_audio_acompanante(stream_url) if self.show_video else None
+            is_webpage = ('youtube.com/watch' in stream_url or 'youtu.be/' in stream_url)
+            try:
+                self.mpv_player['ytdl'] = bool(is_webpage)
+            except Exception:
+                pass
+            try:
+                self.mpv_player['audio-files'] = [extra_audio] if extra_audio else []
+            except Exception as e_aud:
+                log_playback(f"_start_mpv_playback error configurando audio-files: {e_aud}", level="WARNING")
+            log_playback(f"_start_mpv_playback: Invocando play() con stream_url='{stream_url[:120]}...', extra_audio={bool(extra_audio)}, ytdl={is_webpage}, vid={getattr(self.mpv_player, 'vid', None)}, vol={vol}")
             self.mpv_player.play(stream_url)
             try:
                 self.mpv_player.pause = False
