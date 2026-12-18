@@ -45,6 +45,12 @@ if sys.platform == 'darwin':
             break
     if mpv_lib_found:
         binaries.append((mpv_lib_found, '.'))
+    # Si se prepararon dylibs auxiliares en resources/mpv/ (ej. build Intel x86_64 desde IINA), empaquetarlas en Frameworks
+    mac_mpv_dir = os.path.join(os.getcwd(), 'resources', 'mpv')
+    if os.path.isdir(mac_mpv_dir):
+        for fname in os.listdir(mac_mpv_dir):
+            if fname.endswith('.dylib'):
+                binaries.append((os.path.realpath(os.path.join(mac_mpv_dir, fname)), '.'))
 
     # Empaquetar ffmpeg y yt-dlp en bin/ dentro del bundle macOS
     ffmpeg_bin = None
@@ -70,7 +76,7 @@ if sys.platform == 'darwin':
         for root, dirs, files in os.walk('resources'):
             dirs[:] = [d for d in dirs if d.lower() != 'vlc']
             for f in files:
-                if f.lower().endswith(('.dll', '.exe')):
+                if f.lower().endswith(('.dll', '.exe', '.dylib')):
                     continue
                 src_f = os.path.join(root, f)
                 datas.append((src_f, root))

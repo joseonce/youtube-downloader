@@ -44,8 +44,25 @@ jobs:
       - name: Install native macOS dependencies (mpv & ffmpeg)
         run: |
           echo "Arch: $(uname -m), Brew: ${{ matrix.brew_prefix }}"
-          brew update
-          brew install mpv ffmpeg
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install mpv ffmpeg
+          else
+            # En macOS 15 Intel, Homebrew dejó de publicar bottles x86_64 para mpv/ffmpeg (compilaría >1h).
+            # Usamos static-ffmpeg para ffmpeg y las dylibs universales libmpv de IINA (x86_64 nativo) en segundos.
+            python -m pip install --upgrade pip static-ffmpeg
+            mkdir -p bin resources/mpv
+            python -c "import static_ffmpeg, shutil; static_ffmpeg.add_paths(); p=shutil.which('ffmpeg'); assert p; shutil.copy2(p, 'bin/ffmpeg')"
+            chmod +x bin/ffmpeg
+            curl -fL "https://github.com/iina/iina/releases/download/v1.5.2/IINA.v1.5.2.dmg" -o /tmp/iina.dmg
+            hdiutil attach /tmp/iina.dmg -nobrowse -readonly -mountpoint /tmp/iina_mnt
+            cp -R /tmp/iina_mnt/IINA.app/Contents/Frameworks/lib*.dylib resources/mpv/
+            hdiutil detach /tmp/iina_mnt || true
+            rm -f /tmp/iina.dmg
+            # Asegurar que libmpv resuelva dependencias con @loader_path tanto en pruebas como en Contents/Frameworks
+            install_name_tool -add_rpath "@loader_path" resources/mpv/libmpv.2.dylib 2>/dev/null || true
+            codesign --force --sign - resources/mpv/*.dylib 2>/dev/null || true
+            ls -lh resources/mpv/libmpv* bin/ffmpeg
+          fi
 
       - name: Install Python dependencies
         run: |
