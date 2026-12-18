@@ -16,6 +16,7 @@ from config_manager import get_base_dir, cargar_configuracion, get_external_ytdl
 
 _mpv_initialized = False
 _mpv_module = None
+_resolved_mpv_lib = None
 _playback_log_lock = threading.Lock()
 
 
@@ -77,7 +78,7 @@ def _ensure_c_numeric_locale():
 
 def init_mpv_env():
     """Localiza y configura libmpv en Windows (.dll) y macOS arm64/x86_64 (.dylib)."""
-    global _mpv_initialized
+    global _mpv_initialized, _resolved_mpv_lib
     _ensure_c_numeric_locale()
     if _mpv_initialized:
         return
@@ -136,6 +137,7 @@ def init_mpv_env():
                 found_lib = cand_lib
                 break
         if found_lib:
+            _resolved_mpv_lib = found_lib
             if sys.platform.startswith('win'):
                 if hasattr(os, 'add_dll_directory'):
                     try:
@@ -160,7 +162,7 @@ def init_mpv_env():
 
 def get_mpv_module():
     """Retorna el módulo mpv importado correctamente o None si no está disponible."""
-    global _mpv_module
+    global _mpv_module, _resolved_mpv_lib
     if _mpv_module is not None:
         return _mpv_module
     init_mpv_env()
@@ -168,7 +170,24 @@ def get_mpv_module():
         import mpv as _m
         _mpv_module = _m
     except Exception:
-        _mpv_module = None
+        if _resolved_mpv_lib and os.path.isfile(_resolved_mpv_lib):
+            import ctypes.util
+            orig_find = ctypes.util.find_library
+            def _patched_find(name, _orig=orig_find, _path=_resolved_mpv_lib):
+                res = _orig(name)
+                if not res and name in ('mpv', 'libmpv', 'mpv-2', 'mpv-1'):
+                    return _path
+                return res
+            ctypes.util.find_library = _patched_find
+            try:
+                import mpv as _m
+                _mpv_module = _m
+            except Exception:
+                _mpv_module = None
+            finally:
+                ctypes.util.find_library = orig_find
+        else:
+            _mpv_module = None
     return _mpv_module
 
 

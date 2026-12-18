@@ -65,6 +65,7 @@ jobs:
                 codesign --force --sign - "$f" 2>/dev/null || true
               fi
             done
+            ln -sf libmpv.2.dylib resources/mpv/libmpv.dylib
             ls -lh resources/mpv/libmpv* bin/ffmpeg
           fi
 
