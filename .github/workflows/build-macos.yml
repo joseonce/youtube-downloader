@@ -23,9 +23,11 @@ jobs:
       matrix:
         include:
           - arch: arm64
+            python_arch: arm64
             runner: macos-15
             brew_prefix: /opt/homebrew
           - arch: x86_64
+            python_arch: x64
             runner: macos-15-intel
             brew_prefix: /usr/local
 
@@ -37,7 +39,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          architecture: ${{ matrix.arch }}
+          architecture: ${{ matrix.python_arch }}
 
       - name: Install native macOS dependencies (mpv & ffmpeg)
         run: |
@@ -59,7 +61,8 @@ jobs:
 
       - name: Run cross-platform and unit tests on macOS (${{ matrix.arch }})
         run: |
-          python -c "import wx, mpv, ui_mpv, config_manager, updater; ui_mpv.init_mpv_env(); print('Arch:', config_manager.get_arch(), 'mpv:', ui_mpv.get_mpv_module() is not None, 'ffmpeg:', config_manager.get_ffmpeg_dir())"
+          ls -la "${{ matrix.brew_prefix }}/lib"/libmpv* "${{ matrix.brew_prefix }}/opt/mpv/lib"/libmpv* 2>/dev/null || true
+          python -c "import wx, ui_mpv, config_manager, updater; mpv_mod = ui_mpv.get_mpv_module(); print('Arch:', config_manager.get_arch(), 'mpv:', mpv_mod is not None, 'ffmpeg:', config_manager.get_ffmpeg_dir()); assert mpv_mod is not None, 'libmpv no pudo cargarse'"
           python -m pytest tests/test_cross_platform.py tests/test_updater.py tests/test_favorites.py tests/test_transcription.py -q
 
       - name: Build YouTubeDownloader.app with PyInstaller
