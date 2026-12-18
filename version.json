@@ -1,10 +1,16 @@
 {
-  "version": "1.6.8",
+  "version": "1.6.9",
   "name": "Descargador de YouTube",
-  "date": "2026-12-13",
+  "date": "2026-12-18",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
   "fallback_url": "https://buscaapps.com/youtube/YouTubeDownloader.zip",
+  "mac_arm64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-arm64.zip",
+  "mac_x86_64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-x86_64.zip",
   "changelog": [
+    "v1.6.9: Soporte multiplataforma completo para Windows y macOS (Apple Silicon arm64 e Intel x86_64) compilado automáticamente en GitHub Actions.",
+    "v1.6.9: Separación de estructura de carpetas y datos por sistema operativo y arquitectura (Application Support y Homebrew en macOS, portable en Windows) sin conflictos.",
+    "v1.6.9: Búsqueda directa de enlaces de canal (@usuario) o listas devolviendo el contenedor único para poder guardarlo directamente en Favoritos.",
+    "v1.6.9: Soporte nativo en macOS para libmpv (.dylib), afplay, VoiceOver, notificaciones, apertura en Finder y auto-actualización por arquitectura.",
     "v1.6.8: Carpeta de descarga dedicada y configurable en Opciones y Preferencias para YouTube Music (mantiene la subcarpeta 'musica' si se deja vacía).",
     "v1.6.8: Reproducción más rápida y recuperación automática a flujo HLS en MPV cuando un stream directo devuelve error de conexión o HTTP 403.",
     "v1.6.8: Corrección en la búsqueda directa de enlaces de canal (@usuario) y reintento automático de descargas con clientes alternativos cuando falla el selector rápido.",

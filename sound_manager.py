@@ -6,6 +6,7 @@ y para indicar procesos en segundo plano.
 """
 
 import os
+import subprocess
 import sys
 import math
 import struct
@@ -23,6 +24,7 @@ _stop_event = threading.Event()
 _lock = threading.Lock()
 _configured_audio_device = ''
 _mpv_sound_player = None
+_afplay_proc = None
 
 
 def set_audio_device(device_id=''):
@@ -56,6 +58,27 @@ def _get_mpv_for_sound():
             return None
 
 
+def _play_afplay(path):
+    """Fallback nativo ligero para reproducir WAV en macOS mediante afplay."""
+    global _afplay_proc
+    if sys.platform != 'darwin':
+        return False
+    try:
+        if _afplay_proc is not None and _afplay_proc.poll() is None:
+            _afplay_proc.terminate()
+    except Exception:
+        pass
+    try:
+        _afplay_proc = subprocess.Popen(
+            ['afplay', path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except Exception:
+        return False
+
+
 def _play_mpv_sound_file(path, audio_dev, volume=90):
     global _mpv_sound_player
     if not audio_dev and winsound:
@@ -69,6 +92,8 @@ def _play_mpv_sound_file(path, audio_dev, volume=90):
     if not mpv_mod:
         if winsound:
             winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+        elif not audio_dev:
+            _play_afplay(path)
         return
     try:
         if _mpv_sound_player is None:
@@ -86,11 +111,20 @@ def _play_mpv_sound_file(path, audio_dev, volume=90):
                 winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
             except Exception:
                 pass
+        else:
+            _play_afplay(path)
 
 _play_mpv_sound_file = _play_mpv_sound_file
 
 
 def _get_base_dir():
+    try:
+        from config_manager import get_resources_dir
+        res_dir = get_resources_dir()
+        if res_dir:
+            return os.path.dirname(res_dir)
+    except Exception:
+        pass
     if getattr(sys, 'frozen', False):
         exe_dir = os.path.dirname(sys.executable)
         if os.path.exists(os.path.join(exe_dir, 'resources')):
@@ -102,10 +136,21 @@ def _get_base_dir():
 
 
 def get_sounds_dir():
-    """Retorna la ruta absoluta al directorio resources/sounds/."""
+    """Retorna la ruta absoluta al directorio resources/sounds/ (con fallback escribible en macOS)."""
     path = os.path.join(_get_base_dir(), 'resources', 'sounds')
-    os.makedirs(path, exist_ok=True)
-    return path
+    try:
+        os.makedirs(path, exist_ok=True)
+        if os.access(path, os.W_OK) or any(os.path.isfile(os.path.join(path, n)) for n in ('espera.wav', 'completado.wav')):
+            return path
+    except Exception:
+        pass
+    try:
+        from config_manager import get_user_data_root
+        w_path = os.path.join(get_user_data_root(), 'resources', 'sounds')
+        os.makedirs(w_path, exist_ok=True)
+        return w_path
+    except Exception:
+        return path
 
 
 def get_sound_file_path(sound_name='espera.wav'):
@@ -235,9 +280,9 @@ def play_sound(sound_name='espera.wav', volume=90):
             ensure_sound_files()
         if os.path.isfile(path):
             dev = get_audio_device()
-            if dev:
+            if dev or winsound is None:
                 _play_mpv_sound_file(path, dev, volume=volume)
-            elif winsound is not None:
+            else:
                 winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
     except Exception:
         pass
@@ -253,9 +298,9 @@ def play_completion_sound():
         ensure_sound_files()
         path = get_sound_file_path('completado.wav')
         dev = get_audio_device()
-        if dev:
+        if dev or winsound is None:
             _play_mpv_sound_file(path, dev, volume=100)
-        elif winsound is not None:
+        else:
             winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
     except Exception:
         if winsound is not None:
@@ -296,7 +341,7 @@ def start_waiting_sound(interval=1.2):
     Es seguro llamarlo múltiples veces; si ya está corriendo, no crea hilos adicionales.
     """
     global _waiting_thread
-    if winsound is None and not get_audio_device():
+    if winsound is None and not get_audio_device() and sys.platform != 'darwin' and _get_mpv_for_sound() is None:
         return
 
     with _lock:
@@ -317,7 +362,7 @@ def stop_waiting_sound():
     """
     Detiene inmediatamente el sonido de espera y purga cualquier sonido en reproducción.
     """
-    global _waiting_thread, _mpv_sound_player
+    global _waiting_thread, _mpv_sound_player, _afplay_proc
     with _lock:
         _stop_event.set()
         if winsound is not None:
@@ -325,6 +370,13 @@ def stop_waiting_sound():
                 winsound.PlaySound(None, winsound.SND_PURGE)
             except Exception:
                 pass
+        if _afplay_proc is not None:
+            try:
+                if _afplay_proc.poll() is None:
+                    _afplay_proc.terminate()
+            except Exception:
+                pass
+            _afplay_proc = None
         if _mpv_sound_player is not None:
             try:
                 _mpv_sound_player.stop()

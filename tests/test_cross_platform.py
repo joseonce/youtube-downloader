@@ -1,0 +1,127 @@
+"""
+Pruebas multiplataforma (Windows vs macOS arm64 / x86_64) para rutas, binarios, audio, accesibilidad y actualizador.
+"""
+import os
+import sys
+import tempfile
+from unittest.mock import patch, MagicMock
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
+
+def test_config_paths_windows_vs_macos_architectures():
+    import config_manager
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # 1. Windows portable: config y bin dentro de la carpeta del ejecutable
+        fake_win_exe = os.path.join(tmp, 'win_dist', 'YouTubeDownloader.exe')
+        os.makedirs(os.path.dirname(fake_win_exe), exist_ok=True)
+        with patch.object(config_manager, 'IS_WINDOWS', True), \
+             patch.object(config_manager, 'IS_MACOS', False), \
+             patch.object(sys, 'platform', 'win32'), \
+             patch.object(sys, 'frozen', True, create=True), \
+             patch.object(sys, 'executable', fake_win_exe):
+            assert config_manager.get_exe_name('yt-dlp') == 'yt-dlp.exe'
+            assert config_manager.get_exe_name('ffmpeg') == 'ffmpeg.exe'
+            assert config_manager.get_user_data_root() == os.path.dirname(fake_win_exe)
+            assert config_manager.get_config_dir() == os.path.join(os.path.dirname(fake_win_exe), 'config')
+
+        # 2. macOS empaquetado (.app) en arm64 (Apple Silicon): datos escribibles en Application Support y Homebrew /opt/homebrew/bin
+        fake_mac_exe = os.path.join(tmp, 'Applications', 'YouTubeDownloader.app', 'Contents', 'MacOS', 'YouTubeDownloader')
+        fake_mac_res = os.path.join(tmp, 'Applications', 'YouTubeDownloader.app', 'Contents', 'Resources')
+        os.makedirs(os.path.dirname(fake_mac_exe), exist_ok=True)
+        os.makedirs(os.path.join(fake_mac_res, 'docs'), exist_ok=True)
+        fake_home = os.path.join(tmp, 'home_arm')
+        os.makedirs(fake_home, exist_ok=True)
+
+        with patch.object(config_manager, 'IS_WINDOWS', False), \
+             patch.object(config_manager, 'IS_MACOS', True), \
+             patch.object(sys, 'platform', 'darwin'), \
+             patch.object(sys, 'frozen', True, create=True), \
+             patch.object(sys, 'executable', fake_mac_exe), \
+             patch('config_manager.platform.machine', return_value='arm64'), \
+             patch('config_manager.os.path.expanduser', return_value=fake_home):
+            assert config_manager.get_arch() == 'arm64'
+            assert config_manager.get_exe_name('yt-dlp') == 'yt-dlp'
+            expected_sup = os.path.join(fake_home, 'Library', 'Application Support', 'YouTubeDownloader')
+            assert config_manager.get_user_data_root() == expected_sup
+            assert config_manager.get_config_dir() == os.path.join(expected_sup, 'config')
+            assert config_manager.get_docs_dir() == os.path.join(fake_mac_res, 'docs')
+            tool_dirs = config_manager._iter_extra_tool_dirs()
+            assert tool_dirs.index('/opt/homebrew/bin') < tool_dirs.index('/usr/local/bin')
+
+        # 3. macOS Intel (x86_64): prioriza /usr/local/bin sobre /opt/homebrew/bin
+        with patch.object(config_manager, 'IS_WINDOWS', False), \
+             patch.object(config_manager, 'IS_MACOS', True), \
+             patch.object(sys, 'platform', 'darwin'), \
+             patch('config_manager.platform.machine', return_value='x86_64'):
+            assert config_manager.get_arch() == 'x86_64'
+            tool_dirs = config_manager._iter_extra_tool_dirs()
+            assert tool_dirs.index('/usr/local/bin') < tool_dirs.index('/opt/homebrew/bin')
+
+
+def test_updater_platform_urls_and_streaming_nightly():
+    import updater
+    import streaming
+
+    data = {
+        "version": "9.9.9",
+        "url": "https://example.com/YouTubeDownloader.zip",
+        "mac_arm64_url": "https://example.com/YouTubeDownloader-macOS-arm64.zip",
+        "mac_x86_64_url": "https://example.com/YouTubeDownloader-macOS-x86_64.zip",
+    }
+
+    with patch.object(sys, 'platform', 'darwin'), patch('updater.platform.machine', return_value='arm64'):
+        assert updater.get_platform_update_url(data) == data['mac_arm64_url']
+    with patch.object(sys, 'platform', 'darwin'), patch('updater.platform.machine', return_value='x86_64'):
+        assert updater.get_platform_update_url(data) == data['mac_x86_64_url']
+    with patch.object(sys, 'platform', 'win32'):
+        assert updater.get_platform_update_url(data) == data['url']
+
+    # Sin URL específica para macOS, check_for_app_update no debe ofrecer ZIP de Windows en Mac
+    win_only_json = '{"version": "9.9.9", "url": "https://example.com/YouTubeDownloader.zip"}'
+    fake_resp = MagicMock()
+    fake_resp.status = 200
+    fake_resp.read.return_value = win_only_json.encode('utf-8')
+    fake_resp.__enter__ = lambda s: s
+    fake_resp.__exit__ = lambda s, *a: None
+    with patch.object(sys, 'platform', 'darwin'), \
+         patch('updater.platform.machine', return_value='arm64'), \
+         patch('updater.urllib.request.urlopen', return_value=fake_resp):
+        assert updater.check_for_app_update() is None
+
+    # Nightly URL en streaming debe usar yt-dlp_macos en Darwin y yt-dlp.exe en Windows
+    nightly_resp = MagicMock()
+    nightly_resp.status = 200
+    nightly_resp.read.return_value = b'{"tag_name": "2026.12.18", "published_at": "2026-12-18"}'
+    nightly_resp.__enter__ = lambda s: s
+    nightly_resp.__exit__ = lambda s, *a: None
+    with patch.object(sys, 'platform', 'darwin'), \
+         patch('streaming.urllib.request.urlopen', return_value=nightly_resp):
+        info_mac = streaming.check_nightly_version()
+        assert info_mac['download_url'].endswith('/yt-dlp_macos')
+    with patch.object(sys, 'platform', 'win32'), \
+         patch('streaming.urllib.request.urlopen', return_value=nightly_resp):
+        info_win = streaming.check_nightly_version()
+        assert info_win['download_url'].endswith('/yt-dlp.exe')
+
+
+def test_cross_platform_open_and_sound_fallback():
+    import media_utils
+    import sound_manager
+
+    with patch.object(sys, 'platform', 'darwin'), \
+         patch('media_utils.subprocess.Popen') as mock_popen:
+        media_utils.abrir_archivo_o_carpeta('/tmp/musica')
+        mock_popen.assert_called_once()
+        assert mock_popen.call_args[0][0] == ['open', '/tmp/musica']
+
+    with patch.object(sys, 'platform', 'darwin'), \
+         patch.object(sound_manager, 'winsound', None), \
+         patch('sound_manager._get_mpv_for_sound', return_value=None), \
+         patch('sound_manager.subprocess.Popen') as mock_afplay:
+        sound_manager._play_mpv_sound_file('/tmp/espera.wav', '')
+        mock_afplay.assert_called_once()
+        assert mock_afplay.call_args[0][0] == ['afplay', '/tmp/espera.wav']

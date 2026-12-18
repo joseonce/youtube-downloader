@@ -1,4 +1,26 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.9)
+Fecha: 18 de Diciembre de 2026
+========================================================================
+
+NOVEDADES Y MEJORAS EN LA VERSIÓN 1.6.9:
+
+1. Compatibilidad Multiplataforma (Windows y macOS arm64 / x86_64):
+   - Versiones dedicadas para macOS Apple Silicon (arm64) e Intel (x86_64)
+     junto a la versión portable de Windows, compiladas con GitHub Actions.
+   - Al arrancar, el programa adapta automáticamente rutas de configuración,
+     favoritos, logs, binarios (yt-dlp / ffmpeg) y libmpv según sea Windows
+     o macOS (Application Support y rutas Homebrew /opt/homebrew vs /usr/local),
+     evitando cualquier conflicto entre sistemas.
+   - Soporte nativo en macOS para audio (afplay/libmpv), VoiceOver, apertura
+     en Finder, notificaciones y auto-actualización por arquitectura.
+
+2. Búsqueda Directa de Enlaces de Canal como Contenedor:
+   - Al introducir un enlace de canal (por ejemplo @Cegatos), se muestra
+     únicamente el canal en resultados para poder añadirlo a Favoritos o
+     entrar en sus vídeos con Enter.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.8)
 Fecha: 13 de Diciembre de 2026
 ========================================================================

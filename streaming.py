@@ -5,6 +5,7 @@ Módulo para resolución y obtención de URLs de streaming multimedia en segundo
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -76,7 +77,8 @@ def check_nightly_version():
             data = json.loads(response.read().decode('utf-8'))
             tag_name = data.get('tag_name', '')
             published_at = data.get('published_at', '')
-            download_url = "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp.exe"
+            download_name = "yt-dlp_macos" if sys.platform == "darwin" else ("yt-dlp.exe" if sys.platform.startswith("win") else "yt-dlp")
+            download_url = f"https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/{download_name}"
             return {
                 'version': tag_name,
                 'published_at': published_at,
@@ -89,19 +91,22 @@ _YTDLP_DOWNLOAD_LOCK = threading.Lock()
 
 
 def get_ytdlp_download_target():
-    """Determina la ruta escribible donde instalar/actualizar yt-dlp.exe."""
-    from config_manager import get_bin_dir, get_app_data_dir
+    """Determina la ruta escribible donde instalar/actualizar yt-dlp."""
+    from config_manager import get_bin_dir, get_app_data_dir, get_exe_name, IS_MACOS
+    exe_name = get_exe_name('yt-dlp')
     current_exe = get_external_ytdlp_exe()
     if current_exe and os.path.isfile(current_exe):
         dest_dir = os.path.dirname(current_exe)
-        if os.access(dest_dir, os.W_OK):
+        # En macOS no sobrescribir Homebrew /usr/local/bin o /opt/homebrew/bin ni bundles de solo lectura
+        is_homebrew = IS_MACOS and (dest_dir.startswith('/opt/homebrew') or dest_dir.startswith('/usr/local/Cellar'))
+        if not is_homebrew and os.access(dest_dir, os.W_OK):
             return current_exe
 
     bin_dir = get_bin_dir()
     if os.path.exists(bin_dir) and os.access(bin_dir, os.W_OK):
-        return os.path.join(bin_dir, 'yt-dlp.exe')
+        return os.path.join(bin_dir, exe_name)
 
-    return os.path.join(get_app_data_dir(), 'yt-dlp.exe')
+    return os.path.join(get_app_data_dir(), exe_name)
 
 
 def download_file_with_progress(url, dest_path, progress_callback=None):
@@ -132,6 +137,11 @@ def download_file_with_progress(url, dest_path, progress_callback=None):
             for intento in range(5):
                 try:
                     os.replace(temp_path, dest_path)
+                    if os.name != 'nt':
+                        try:
+                            os.chmod(dest_path, 0o755)
+                        except Exception:
+                            pass
                     break
                 except PermissionError:
                     if intento == 4:

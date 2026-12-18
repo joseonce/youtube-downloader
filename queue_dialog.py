@@ -446,7 +446,8 @@ class ColaReproduccionDialog(wx.Dialog):
                     res = wx.MessageBox(f"Se ha descargado la transcripción con éxito:\n\n{nombre_f}\n\n¿Deseas abrir el archivo ahora?", "Transcripción completada", wx.YES_NO | wx.ICON_QUESTION, self)
                     if res == wx.YES:
                         try:
-                            os.startfile(r)
+                            from media_utils import abrir_archivo_o_carpeta
+                            abrir_archivo_o_carpeta(r)
                         except Exception:
                             pass
                 elif errores:

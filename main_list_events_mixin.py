@@ -1138,7 +1138,8 @@ class MainListEventsMixin:
 
         try:
 
-            os.startfile(path)
+            from media_utils import abrir_archivo_o_carpeta
+            abrir_archivo_o_carpeta(path)
 
         except Exception as e:
 

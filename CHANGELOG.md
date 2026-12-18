@@ -4,6 +4,18 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.9] - 2026-12-18
+
+### Añadido y Mejorado
+- **Soporte nativo para macOS (Apple Silicon `arm64` e Intel `x86_64`) y compilación mediante GitHub Actions**:
+  - Nuevas compilaciones nativas `.app` empaquetadas para macOS `arm64` (`YouTubeDownloader-macOS-arm64.zip`) y macOS `x86_64` (`YouTubeDownloader-macOS-x86_64.zip`) junto a la versión portable de Windows.
+  - Detección automática de sistema operativo y arquitectura al iniciar: en macOS empaquetado los datos persistentes (`config`, favoritos y logs) y binarios descargables se alojan en `~/Library/Application Support/YouTubeDownloader` (respetando modo portable si existe junto al `.app`), y las rutas de herramientas y `libmpv` distinguen `/opt/homebrew` (`arm64`) y `/usr/local` (`x86_64`), mientras Windows conserva íntegramente su estructura portable.
+  - Soporte multiplataforma completo para `libmpv` (`.dll`/`.dylib`), sonidos con fallback a `afplay`, detección de `VoiceOver`, apertura de archivos/carpetas en Finder (`open`), notificaciones nativas y descarga de `yt-dlp_macos` Nightly con auto-actualización diferenciada por plataforma y arquitectura (`mac_arm64_url` / `mac_x86_64_url`).
+- **Búsqueda de canales como contenedor único**:
+  - Al buscar enlaces directos de canal (como `@Cegatos`) o playlist, la aplicación vuelve a mostrar el elemento contenedor único para poder guardarlo en Favoritos (`Ctrl+B`), descargarlo completo (`Ctrl+D`) o pulsar `Enter` para ver sus vídeos.
+
+---
+
 ## [1.6.8] - 2026-12-13
 
 ### Añadido y Mejorado

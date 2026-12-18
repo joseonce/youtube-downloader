@@ -164,7 +164,9 @@ class YouTubeSearchMixin:
 
             if es_canal:
 
-                titulo = entry.get('title') or entry.get('channel') or entry.get('uploader') or 'Canal'
+                raw_t = entry.get('title') or entry.get('channel') or entry.get('uploader') or 'Canal'
+
+                titulo = re.sub(r'\s*-\s*(?:Videos|Uploads|Vídeos|Pistas|Playlists|Listas|Live|En directo)$', '', str(raw_t), flags=re.IGNORECASE).strip() or str(raw_t)
 
                 canal = entry.get('channel') or entry.get('uploader') or entry.get('uploader_id') or 'Canal'
 
@@ -539,7 +541,7 @@ class YouTubeSearchMixin:
 
         if not custom_exe and not yt_dlp:
 
-            raise RuntimeError("No se encuentra la librería necesaria (yt-dlp.exe) para la ejecución del programa.")
+            raise RuntimeError("No se encuentra la librería necesaria (yt-dlp) para la ejecución del programa.")
 
 
 
@@ -804,7 +806,7 @@ class YouTubeSearchMixin:
 
         if not custom_exe and not yt_dlp:
 
-            raise RuntimeError("No se encuentra la librería necesaria (yt-dlp.exe) para la ejecución del programa.")
+            raise RuntimeError("No se encuentra la librería necesaria (yt-dlp) para la ejecución del programa.")
 
 
 
@@ -1819,7 +1821,7 @@ class YouTubeSearchMixin:
 
         if not custom_exe and not yt_dlp:
 
-            raise RuntimeError("No se encuentra la librería necesaria (yt-dlp.exe) para la ejecución del programa.")
+            raise RuntimeError("No se encuentra la librería necesaria (yt-dlp) para la ejecución del programa.")
 
 
 

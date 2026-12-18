@@ -2,7 +2,10 @@
 Módulo de utilidades de formato, limpieza de títulos y análisis de URLs.
 """
 
+import os
 import re
+import subprocess
+import sys
 
 
 def formatear_duracion(segundos):
@@ -132,3 +135,15 @@ def identificar_tipo_url(texto: str) -> str:
         return 'canal'
 
     return 'video'
+
+
+def abrir_archivo_o_carpeta(ruta: str):
+    """Abre un archivo o carpeta con el gestor nativo del sistema (Explorer en Windows, Finder/open en macOS)."""
+    if not ruta:
+        return
+    if sys.platform.startswith('win'):
+        os.startfile(ruta)
+    elif sys.platform == 'darwin':
+        subprocess.Popen(['open', ruta], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(['xdg-open', ruta], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -41,34 +41,9 @@ def confirm_update_ready():
 
 class YouTubeApp(wx.App):
     def OnInit(self):
-        # Configurar idioma en castellano (español) para wxWidgets / wxPython
-        try:
-            possible_dirs = []
-            if getattr(sys, 'frozen', False):
-                if hasattr(sys, '_MEIPASS'):
-                    possible_dirs.append(os.path.join(sys._MEIPASS, 'wx', 'locale'))
-                    possible_dirs.append(os.path.join(sys._MEIPASS, 'locale'))
-                exe_dir = os.path.dirname(sys.executable)
-                possible_dirs.append(os.path.join(exe_dir, 'wx', 'locale'))
-                possible_dirs.append(os.path.join(exe_dir, 'locale'))
-            else:
-                try:
-                    possible_dirs.append(os.path.join(os.path.dirname(wx.__file__), 'locale'))
-                except Exception:
-                    pass
-
-            for d in possible_dirs:
-                if os.path.exists(d):
-                    wx.Locale.AddCatalogLookupPathPrefix(d)
-
-            self.locale = wx.Locale(wx.LANGUAGE_SPANISH)
-            if not self.locale.IsOk():
-                self.locale = wx.Locale(wx.LANGUAGE_SPANISH_MODERN)
-            if not self.locale.IsOk():
-                self.locale = wx.Locale(wx.LANGUAGE_DEFAULT)
-            self.locale.AddCatalog('wxstd')
-        except Exception:
-            self.locale = None
+        # Asegurar idioma castellano (español) en wxWidgets / wxPython
+        from config_manager import init_wx_spanish_locale
+        init_wx_spanish_locale(self)
 
         # Inicializar subsistema de accesibilidad
         accessibility.init_accessibility()

@@ -4,10 +4,14 @@ Módulo de gestión de configuración, rutas del sistema y parámetros de sesió
 
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
 import webbrowser
+
+IS_MACOS = (sys.platform == 'darwin')
+IS_WINDOWS = sys.platform.startswith('win')
 
 
 DEFAULT_CONFIG = {
@@ -117,6 +121,54 @@ def get_ytdlp_clients_list(override=None):
 
 
 
+def get_arch():
+    """Retorna la arquitectura normalizada del sistema ('arm64', 'x86_64', etc.)."""
+    m = (platform.machine() or '').lower()
+    if m in ('arm64', 'aarch64'):
+        return 'arm64'
+    if m in ('x86_64', 'amd64'):
+        return 'x86_64'
+    return m or 'unknown'
+
+
+def get_exe_name(base_name: str) -> str:
+    """Añade extensión .exe únicamente en Windows."""
+    if IS_WINDOWS and not base_name.lower().endswith('.exe'):
+        return f"{base_name}.exe"
+    return base_name
+
+
+def init_wx_spanish_locale(app):
+    """Inicializa el locale español en wxWidgets buscando catálogos de traducción en Windows y macOS."""
+    import wx
+    if not app or getattr(app, '_locale_initialized', False):
+        return getattr(app, 'locale', None)
+    try:
+        possible_dirs = []
+        if getattr(sys, 'frozen', False):
+            for root in _get_bundle_resources_dirs():
+                possible_dirs.append(os.path.join(root, 'wx', 'locale'))
+                possible_dirs.append(os.path.join(root, 'locale'))
+        else:
+            try:
+                possible_dirs.append(os.path.join(os.path.dirname(wx.__file__), 'locale'))
+            except Exception:
+                pass
+        for d in possible_dirs:
+            if d and os.path.exists(d):
+                wx.Locale.AddCatalogLookupPathPrefix(d)
+        app.locale = wx.Locale(wx.LANGUAGE_SPANISH)
+        if not app.locale.IsOk():
+            app.locale = wx.Locale(wx.LANGUAGE_SPANISH_MODERN)
+        if not app.locale.IsOk():
+            app.locale = wx.Locale(wx.LANGUAGE_DEFAULT)
+        app.locale.AddCatalog('wxstd')
+    except Exception:
+        app.locale = None
+    app._locale_initialized = True
+    return app.locale
+
+
 def get_base_dir():
     """Retorna el directorio base de la aplicación (carpeta del ejecutable o script principal)."""
     if getattr(sys, 'frozen', False):
@@ -124,9 +176,63 @@ def get_base_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _get_bundle_parent_dir():
+    """En paquetes .app de macOS retorna la carpeta que contiene el .app; en otros casos get_base_dir()."""
+    base = get_base_dir()
+    if IS_MACOS and getattr(sys, 'frozen', False):
+        norm = os.path.normpath(base)
+        parts = norm.split(os.sep)
+        # .../YouTubeDownloader.app/Contents/MacOS -> padre del .app
+        if len(parts) >= 3 and parts[-1] == 'MacOS' and parts[-2] == 'Contents' and parts[-3].endswith('.app'):
+            return os.path.dirname(os.path.join(os.sep, *parts[:-2]) if norm.startswith(os.sep) else os.path.join(*parts[:-2]))
+    return base
+
+
+def _get_bundle_resources_dirs():
+    """Retorna rutas candidatas de solo lectura dentro del paquete compilado (PyInstaller / .app)."""
+    dirs = []
+    meipass = getattr(sys, '_MEIPASS', None)
+    if meipass:
+        dirs.append(meipass)
+    base = get_base_dir()
+    if IS_MACOS and getattr(sys, 'frozen', False):
+        contents_dir = os.path.abspath(os.path.join(base, '..'))
+        dirs.extend([
+            os.path.join(contents_dir, 'Resources'),
+            os.path.join(contents_dir, 'Frameworks'),
+            _get_bundle_parent_dir(),
+        ])
+    dirs.append(base)
+    seen = []
+    for d in dirs:
+        if d and d not in seen:
+            seen.append(d)
+    return seen
+
+
+def get_user_data_root():
+    """
+    Retorna la raíz donde escribir datos persistentes (configuración, favoritos, logs, binarios actualizados).
+    - Windows y ejecución desde código fuente: carpeta base de la app (portable).
+    - macOS empaquetado (.app): ~/Library/Application Support/YouTubeDownloader (o modo portable si ya existe config escribible junto al .app).
+    """
+    if IS_MACOS and getattr(sys, 'frozen', False):
+        portable_parent = _get_bundle_parent_dir()
+        portable_cfg = os.path.join(portable_parent, 'config')
+        if os.path.isdir(portable_cfg) and os.access(portable_cfg, os.W_OK):
+            return portable_parent
+        app_sup = os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', 'YouTubeDownloader')
+        try:
+            os.makedirs(app_sup, exist_ok=True)
+        except Exception:
+            pass
+        return app_sup
+    return get_base_dir()
+
+
 def get_config_dir():
     """Retorna la ruta al directorio de configuración y favoritos."""
-    path = os.path.join(get_base_dir(), 'config')
+    path = os.path.join(get_user_data_root(), 'config')
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -138,56 +244,98 @@ def get_config_file_path():
 
 def get_bin_dir():
     """Retorna la ruta al directorio bin para yt-dlp y ejecutables auxiliares."""
-    path = os.path.join(get_base_dir(), 'bin')
-    os.makedirs(path, exist_ok=True)
+    path = os.path.join(get_user_data_root(), 'bin')
+    try:
+        os.makedirs(path, exist_ok=True)
+    except Exception:
+        pass
     return path
 
 
 def get_docs_dir():
     """Retorna la ruta al directorio docs donde residen manuales y documentación."""
-    path = os.path.join(get_base_dir(), 'docs')
-    os.makedirs(path, exist_ok=True)
+    for root in _get_bundle_resources_dirs():
+        cand = os.path.join(root, 'docs')
+        if os.path.isdir(cand):
+            return cand
+    path = os.path.join(get_user_data_root(), 'docs')
+    try:
+        os.makedirs(path, exist_ok=True)
+    except Exception:
+        pass
     return path
 
 
 def get_resources_dir():
-    """Retorna la ruta al directorio resources donde residen librerías externas (VLC, etc.)."""
-    path = os.path.join(get_base_dir(), 'resources')
-    os.makedirs(path, exist_ok=True)
+    """Retorna la ruta al directorio resources donde residen librerías y recursos externos."""
+    for root in _get_bundle_resources_dirs():
+        cand = os.path.join(root, 'resources')
+        if os.path.isdir(cand):
+            return cand
+    path = os.path.join(get_user_data_root(), 'resources')
+    try:
+        os.makedirs(path, exist_ok=True)
+    except Exception:
+        pass
     return path
 
 
 def get_app_data_dir():
-    """Retorna la carpeta bin/ para guardar binarios actualizados."""
+    """Retorna una carpeta escribible bin/ para guardar binarios actualizados."""
     bin_dir = get_bin_dir()
-    if os.access(bin_dir, os.W_OK):
+    if os.path.isdir(bin_dir) and os.access(bin_dir, os.W_OK):
         return bin_dir
-    base = os.getenv('LOCALAPPDATA') or os.path.expanduser('~')
-    app_dir = os.path.join(base, 'YouTubeDownloader', 'bin')
+    if IS_MACOS:
+        app_dir = os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', 'YouTubeDownloader', 'bin')
+    else:
+        base = os.getenv('LOCALAPPDATA') or os.path.expanduser('~')
+        app_dir = os.path.join(base, 'YouTubeDownloader', 'bin')
     os.makedirs(app_dir, exist_ok=True)
     return app_dir
 
 
+def _iter_extra_tool_dirs():
+    """Directorios adicionales donde buscar herramientas auxiliares según SO y arquitectura."""
+    dirs = [get_bin_dir(), get_app_data_dir()]
+    for root in _get_bundle_resources_dirs():
+        dirs.append(os.path.join(root, 'bin'))
+        dirs.append(root)
+    if IS_MACOS:
+        if get_arch() == 'arm64':
+            dirs.extend(['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin'])
+        else:
+            dirs.extend(['/usr/local/bin', '/opt/homebrew/bin', '/opt/local/bin'])
+    else:
+        base_appdata = os.getenv('LOCALAPPDATA') or os.path.expanduser('~')
+        dirs.extend([
+            os.path.join(base_appdata, 'YouTubeDownloader', 'bin'),
+            os.path.join(base_appdata, 'YouTubeDownloader'),
+        ])
+    seen = []
+    for d in dirs:
+        if d and d not in seen:
+            seen.append(d)
+    return seen
+
+
 def get_external_ytdlp_exe():
-    """Retorna la ruta al ejecutable yt-dlp.exe buscando primero en bin/, luego en la carpeta base, AppData o PATH."""
-    exe_in_bin = os.path.join(get_bin_dir(), 'yt-dlp.exe')
-    if os.path.isfile(exe_in_bin):
-        return exe_in_bin
+    """Retorna la ruta al binario yt-dlp buscando en bin/, paquete, datos de usuario y PATH."""
+    candidates_names = [get_exe_name('yt-dlp')]
+    if IS_MACOS:
+        candidates_names.append('yt-dlp_macos')
 
-    exe_in_base = os.path.join(get_base_dir(), 'yt-dlp.exe')
-    if os.path.isfile(exe_in_base):
-        return exe_in_base
+    for folder in _iter_extra_tool_dirs():
+        for name in candidates_names:
+            cand = os.path.join(folder, name)
+            if os.path.isfile(cand):
+                if not IS_WINDOWS and not os.access(cand, os.X_OK):
+                    try:
+                        os.chmod(cand, 0o755)
+                    except Exception:
+                        pass
+                return cand
 
-    base_appdata = os.getenv('LOCALAPPDATA') or os.path.expanduser('~')
-    custom_exe = os.path.join(base_appdata, 'YouTubeDownloader', 'bin', 'yt-dlp.exe')
-    if os.path.isfile(custom_exe):
-        return custom_exe
-
-    appdata_exe = os.path.join(base_appdata, 'YouTubeDownloader', 'yt-dlp.exe')
-    if os.path.isfile(appdata_exe):
-        return appdata_exe
-
-    sys_exe = shutil.which('yt-dlp') or shutil.which('yt-dlp.exe')
+    sys_exe = shutil.which('yt-dlp') or (shutil.which('yt-dlp.exe') if IS_WINDOWS else None)
     if sys_exe and os.path.isfile(sys_exe):
         return sys_exe
 
@@ -195,14 +343,17 @@ def get_external_ytdlp_exe():
 
 
 def get_ffmpeg_dir():
-    """Retorna el directorio donde se encuentra ffmpeg.exe (bin/, base_dir, PATH o static_ffmpeg)."""
-    bin_ffmpeg = os.path.join(get_bin_dir(), 'ffmpeg.exe')
-    if os.path.isfile(bin_ffmpeg):
-        return get_bin_dir()
-
-    base_ffmpeg = os.path.join(get_base_dir(), 'ffmpeg.exe')
-    if os.path.isfile(base_ffmpeg):
-        return get_base_dir()
+    """Retorna el directorio donde se encuentra ffmpeg (bin/, paquete, Homebrew/PATH o static_ffmpeg)."""
+    ffmpeg_name = get_exe_name('ffmpeg')
+    for folder in _iter_extra_tool_dirs():
+        cand = os.path.join(folder, ffmpeg_name)
+        if os.path.isfile(cand):
+            if not IS_WINDOWS and not os.access(cand, os.X_OK):
+                try:
+                    os.chmod(cand, 0o755)
+                except Exception:
+                    pass
+            return folder
 
     sys_ffmpeg = shutil.which('ffmpeg')
     if sys_ffmpeg:

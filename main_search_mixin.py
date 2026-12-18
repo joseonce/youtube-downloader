@@ -374,70 +374,7 @@ class MainSearchMixin:
         if getattr(self, 'modo_boton_buscar', 'buscar') == 'limpiar':
             self.limpiar_resultados(event)
             return
-        if not self.verificar_libreria_ytdlp():
-            return
-
-        if self.is_searching:
-            return
-        query = self.txt_busqueda.GetValue().strip()
-        if not query:
-            wx.MessageBox(
-                "Por favor, escribe términos de búsqueda o introduce una URL válida.",
-                "Búsqueda vacía",
-                wx.OK | wx.ICON_INFORMATION,
-                self
-            )
-            self.txt_busqueda.SetFocus()
-            return
-
-        tipo_sel_idx = self.choice_tipo_busqueda.GetSelection() if self.choice_tipo_busqueda.IsEnabled() else 0
-        tipo_busqueda_map = {0: 'video', 1: 'channel', 2: 'playlist', 3: 'music'}
-        search_type = tipo_busqueda_map.get(tipo_sel_idx, 'video')
-
-        tipo = identificar_tipo_url(query)
-        if tipo == 'canal':
-            if search_type == 'playlist':
-                self.ejecutar_busqueda_canal_playlists(query)
-            else:
-                self.ejecutar_busqueda_canal_videos(query)
-            return
-        elif tipo == 'playlist':
-            self.ejecutar_busqueda_playlist_videos(query)
-            return
-
-        max_results = int(self.config.get('max_results', 25))
-        engine = self.current_engine
-
-        self.is_searching = True
-        self.last_search_query = query
-        self.last_search_engine = engine
-        self.last_search_type = search_type
-        self.last_search_kind = 'search'
-        self.last_target_url = ""
-        self.next_start_index = 1
-
-        self.btn_buscar.Enable(False)
-        self.btn_siguientes.Enable(False)
-        if hasattr(self, 'item_siguientes'):
-            self.item_siguientes.Enable(False)
-
-        msg_status = f"Buscando {query}." if query else "Buscando."
-        accessibility.silence()
-        accessibility.speak(msg_status, interrupt=True)
-        if hasattr(self, 'status_bar') and self.status_bar:
-            self.status_bar.SetStatusText(msg_status, 0)
-        msg_detalle = "Consultando información en línea..."
-        self.lbl_progreso_detalle.SetLabel(msg_detalle)
-        sound_manager.start_waiting_sound(interval=1.2)
-
-        def _worker():
-            try:
-                resultados = self.downloader.buscar(query, max_results=max_results, engine=engine, search_type=search_type, start_index=1)
-                wx.CallAfter(self._on_search_completed, resultados, query, False)
-            except Exception as e:
-                wx.CallAfter(self._on_search_error, str(e))
-
-        threading.Thread(target=_worker, daemon=True).start()
+        self.ejecutar_busqueda(event)
 
     def ejecutar_busqueda(self, event=None):
         if not self.verificar_libreria_ytdlp():
@@ -458,17 +395,6 @@ class MainSearchMixin:
         tipo_sel_idx = self.choice_tipo_busqueda.GetSelection() if self.choice_tipo_busqueda.IsEnabled() else 0
         tipo_busqueda_map = {0: 'video', 1: 'channel', 2: 'playlist', 3: 'music'}
         search_type = tipo_busqueda_map.get(tipo_sel_idx, 'video')
-
-        tipo = identificar_tipo_url(query)
-        if tipo == 'canal':
-            if search_type == 'playlist':
-                self.ejecutar_busqueda_canal_playlists(query)
-            else:
-                self.ejecutar_busqueda_canal_videos(query)
-            return
-        elif tipo == 'playlist':
-            self.ejecutar_busqueda_playlist_videos(query)
-            return
 
         max_results = int(self.config.get('max_results', 25))
         engine = self.current_engine

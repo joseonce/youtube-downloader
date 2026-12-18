@@ -67,15 +67,16 @@ def _ensure_c_numeric_locale():
         locale.setlocale(locale.LC_NUMERIC, 'C')
     except Exception:
         pass
-    try:
-        import ctypes
-        ctypes.cdll.msvcrt.setlocale(4, b'C')
-    except Exception:
-        pass
+    if sys.platform.startswith('win'):
+        try:
+            import ctypes
+            ctypes.cdll.msvcrt.setlocale(4, b'C')
+        except Exception:
+            pass
 
 
 def init_mpv_env():
-    """Localiza y configura la librería nativa mpv-2.dll / libmpv-2.dll en Windows."""
+    """Localiza y configura libmpv en Windows (.dll) y macOS arm64/x86_64 (.dylib)."""
     global _mpv_initialized
     _ensure_c_numeric_locale()
     if _mpv_initialized:
@@ -90,6 +91,16 @@ def init_mpv_env():
             os.path.join(meipass, 'resources'),
             meipass
         ])
+    if sys.platform == 'darwin':
+        from config_manager import get_resources_dir
+        contents_dir = os.path.abspath(os.path.join(base_dir, '..'))
+        candidates.extend([
+            os.path.join(contents_dir, 'Frameworks'),
+            os.path.join(contents_dir, 'Resources', 'mpv'),
+            os.path.join(contents_dir, 'Resources'),
+            os.path.join(get_resources_dir(), 'mpv'),
+            get_resources_dir(),
+        ])
     candidates.extend([
         os.path.join(base_dir, 'resources', 'mpv'),
         os.path.join(base_dir, 'resources'),
@@ -97,24 +108,51 @@ def init_mpv_env():
         os.path.join(base_dir, 'YouTubeDownloader', 'resources', 'mpv'),
         os.path.join(os.path.dirname(base_dir), 'resources', 'mpv'),
         os.path.join(os.path.dirname(base_dir), 'YouTubeDownloader', 'resources', 'mpv'),
-        r"C:\portables\YouTubeDownloader\resources\mpv",
-        r"C:\portable\YouTubeDownloader\resources\mpv",
-        r"C:\portable\resources\mpv",
     ])
+    if sys.platform.startswith('win'):
+        candidates.extend([
+            r"C:\portables\YouTubeDownloader\resources\mpv",
+            r"C:\portable\YouTubeDownloader\resources\mpv",
+            r"C:\portable\resources\mpv",
+        ])
+    elif sys.platform == 'darwin':
+        from config_manager import get_arch
+        if get_arch() == 'arm64':
+            candidates.extend(['/opt/homebrew/lib', '/opt/homebrew/opt/mpv/lib', '/usr/local/lib', '/usr/local/opt/mpv/lib', '/opt/local/lib'])
+        else:
+            candidates.extend(['/usr/local/lib', '/usr/local/opt/mpv/lib', '/opt/homebrew/lib', '/opt/homebrew/opt/mpv/lib', '/opt/local/lib'])
+
+    lib_names = ('mpv-2.dll', 'libmpv-2.dll', 'mpv-1.dll') if sys.platform.startswith('win') else (
+        ('libmpv.2.dylib', 'libmpv.dylib') if sys.platform == 'darwin' else ('libmpv.so.2', 'libmpv.so')
+    )
 
     for p in candidates:
-        if not os.path.exists(p):
+        if not p or not os.path.exists(p):
             continue
-        dll_2 = os.path.join(p, 'mpv-2.dll')
-        dll_lib = os.path.join(p, 'libmpv-2.dll')
-        dll_1 = os.path.join(p, 'mpv-1.dll')
-        if os.path.isfile(dll_2) or os.path.isfile(dll_lib) or os.path.isfile(dll_1):
-            if hasattr(os, 'add_dll_directory'):
+        found_lib = None
+        for lname in lib_names:
+            cand_lib = os.path.join(p, lname)
+            if os.path.isfile(cand_lib):
+                found_lib = cand_lib
+                break
+        if found_lib:
+            if sys.platform.startswith('win'):
+                if hasattr(os, 'add_dll_directory'):
+                    try:
+                        os.add_dll_directory(p)
+                    except Exception:
+                        pass
+                os.environ['PATH'] = p + os.pathsep + os.environ.get('PATH', '')
+            elif sys.platform == 'darwin':
+                for env_k in ('DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH'):
+                    cur = os.environ.get(env_k, '')
+                    if p not in cur.split(os.pathsep):
+                        os.environ[env_k] = f"{p}{os.pathsep}{cur}" if cur else p
                 try:
-                    os.add_dll_directory(p)
+                    import ctypes
+                    ctypes.CDLL(found_lib)
                 except Exception:
                     pass
-            os.environ['PATH'] = p + os.pathsep + os.environ.get('PATH', '')
             break
 
     _mpv_initialized = True
@@ -368,6 +406,18 @@ def mostrar_notificacion_bandeja(titulo: str = "YouTube Downloader", mensaje: st
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW
+            )
+        except Exception:
+            pass
+    elif sys.platform == 'darwin':
+        try:
+            import subprocess
+            safe_msg = str(mensaje).replace('\\', '\\\\').replace('"', '\\"')
+            safe_tit = str(titulo).replace('\\', '\\\\').replace('"', '\\"')
+            subprocess.Popen(
+                ['osascript', '-e', f'display notification "{safe_msg}" with title "{safe_tit}"'],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
         except Exception:
             pass

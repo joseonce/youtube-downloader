@@ -9,11 +9,13 @@ videntes o sin lector), salvo configuración explícita del usuario.
 """
 
 import os
+import subprocess
 import sys
 
 _speaker = None
 _initialized = False
 _modo_locuciones = 'auto'  # 'auto' (solo lector activo), 'siempre', 'desactivado'
+_mac_say_proc = None
 
 
 def set_modo_locuciones(modo: str):
@@ -58,7 +60,25 @@ def is_screen_reader_active() -> bool:
     except Exception:
         pass
 
-    # 2. Comprobar Narrador de Windows (Windows Narrator)
+    # 2. Comprobar VoiceOver en macOS
+    if sys.platform == 'darwin':
+        try:
+            r = subprocess.run(['pgrep', '-x', 'VoiceOver'], capture_output=True, timeout=1.5)
+            if r.returncode == 0:
+                return True
+        except Exception:
+            pass
+        try:
+            r2 = subprocess.run(
+                ['defaults', 'read', 'com.apple.universalaccess', 'voiceOverOnOff'],
+                capture_output=True, text=True, timeout=1.5
+            )
+            if r2.returncode == 0 and r2.stdout.strip() in ('1', 'true', 'YES'):
+                return True
+        except Exception:
+            pass
+
+    # 3. Comprobar Narrador de Windows (Windows Narrator)
     if sys.platform.startswith('win'):
         try:
             import ctypes
@@ -176,12 +196,25 @@ def speak(message: str, interrupt: bool = True, require_focus: bool = True):
     if require_focus and not is_app_active():
         return
 
-    global _speaker, _initialized
+    global _speaker, _initialized, _mac_say_proc
     if not _initialized and _speaker is None:
         init_accessibility()
+    spoke = False
     if _speaker:
         try:
             _speaker.speak(str(message), interrupt=interrupt)
+            spoke = True
+        except Exception:
+            spoke = False
+    if sys.platform == 'darwin' and not spoke:
+        try:
+            if interrupt and _mac_say_proc is not None and _mac_say_proc.poll() is None:
+                _mac_say_proc.terminate()
+            _mac_say_proc = subprocess.Popen(
+                ['say', str(message)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         except Exception:
             pass
 
@@ -190,7 +223,14 @@ def silence():
     """
     Silencia inmediatamente cualquier locución en curso en el lector de pantalla.
     """
-    global _speaker, _initialized
+    global _speaker, _initialized, _mac_say_proc
+    if sys.platform == 'darwin' and _mac_say_proc is not None:
+        try:
+            if _mac_say_proc.poll() is None:
+                _mac_say_proc.terminate()
+        except Exception:
+            pass
+        _mac_say_proc = None
     if not _initialized and _speaker is None:
         init_accessibility()
     if _speaker:

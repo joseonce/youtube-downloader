@@ -121,34 +121,8 @@ class MainFrame(
         )
 
         # Asegurar idioma castellano (español) en wxWidgets
-        app = wx.GetApp()
-        if app and not getattr(app, '_locale_initialized', False):
-            try:
-                possible_dirs = []
-                if getattr(sys, 'frozen', False):
-                    if hasattr(sys, '_MEIPASS'):
-                        possible_dirs.append(os.path.join(sys._MEIPASS, 'wx', 'locale'))
-                        possible_dirs.append(os.path.join(sys._MEIPASS, 'locale'))
-                    exe_dir = os.path.dirname(sys.executable)
-                    possible_dirs.append(os.path.join(exe_dir, 'wx', 'locale'))
-                    possible_dirs.append(os.path.join(exe_dir, 'locale'))
-                else:
-                    try:
-                        possible_dirs.append(os.path.join(os.path.dirname(wx.__file__), 'locale'))
-                    except Exception:
-                        pass
-                for d in possible_dirs:
-                    if os.path.exists(d):
-                        wx.Locale.AddCatalogLookupPathPrefix(d)
-                app.locale = wx.Locale(wx.LANGUAGE_SPANISH)
-                if not app.locale.IsOk():
-                    app.locale = wx.Locale(wx.LANGUAGE_SPANISH_MODERN)
-                if not app.locale.IsOk():
-                    app.locale = wx.Locale(wx.LANGUAGE_DEFAULT)
-                app.locale.AddCatalog('wxstd')
-            except Exception:
-                app.locale = None
-            app._locale_initialized = True
+        from config_manager import init_wx_spanish_locale
+        init_wx_spanish_locale(wx.GetApp())
 
         self.downloader = YouTubeDownloader()
         self.config = cargar_configuracion()

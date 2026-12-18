@@ -105,6 +105,14 @@ class YouTubeDownloader(YouTubeSearchMixin):
                         )
                     except Exception:
                         pass
+                else:
+                    try:
+                        proc.wait(timeout=0.5)
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
             except Exception:
                 pass
 
@@ -444,7 +452,7 @@ class YouTubeDownloader(YouTubeSearchMixin):
                 if not yt_dlp:
                     if on_error:
                         err_msg = last_download_error if last_download_error else (
-                            "No se encuentra la librería necesaria (yt-dlp.exe) para la ejecución del programa." if not custom_exe else "Error al procesar la descarga."
+                            "No se encuentra la librería necesaria (yt-dlp) para la ejecución del programa." if not custom_exe else "Error al procesar la descarga."
                         )
                         on_error(err_msg, cancelled=False)
                     return

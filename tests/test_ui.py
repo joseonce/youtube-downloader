@@ -938,6 +938,42 @@ def test_pegar_enlace_canal_o_lista():
     assert frame.btn_siguientes.IsEnabled() is False
     assert "Canal obtenido" in frame.lbl_progreso_detalle.GetLabel()
 
+    # 4. Verificar que ejecutar_busqueda / on_btn_buscar con URL de canal (@Cegatos) devuelve el contenedor único (no lista directa de vídeos)
+    mock_cegatos = {
+        'id': 'UCH0Xed5jwPmcN3WyM-RvJNw',
+        'title': 'Cegatos - Videos',
+        'channel': 'Cegatos',
+        'channel_follower_count': 292,
+        '_type': 'playlist',
+        'channel_url': 'https://www.youtube.com/channel/UCH0Xed5jwPmcN3WyM-RvJNw',
+        'entries': []
+    }
+    cont_cegatos = dl._procesar_entries([mock_cegatos], is_channel_list=True)
+    assert cont_cegatos[0]['title'] == 'Cegatos'
+    frame.modo_boton_buscar = 'buscar'
+    frame.txt_busqueda.SetValue("https://www.youtube.com/@Cegatos")
+    called = {}
+    def _sync_thread(*args, **kwargs):
+        target = kwargs.get('target') or args[0]
+        class _T:
+            def start(self): target()
+        return _T()
+
+    with patch.object(frame, 'verificar_libreria_ytdlp', return_value=True), \
+         patch.object(frame.downloader, 'buscar', return_value=cont_cegatos) as mock_buscar, \
+         patch.object(frame, 'ejecutar_busqueda_canal_videos') as mock_list_vids, \
+         patch('main_search_mixin.sound_manager'), \
+         patch('main_search_mixin.accessibility'), \
+         patch('main_search_mixin.threading.Thread', side_effect=_sync_thread), \
+         patch('main_search_mixin.wx.CallAfter', side_effect=lambda fn, *a: fn(*a)):
+        frame.on_btn_buscar()
+        mock_buscar.assert_called_once()
+        mock_list_vids.assert_not_called()
+
+    assert frame.lista_resultados.GetItemCount() == 1
+    assert frame.lista_resultados.GetItemText(0, 0) == "Cegatos"
+    assert frame.resultados[0]['is_channel'] is True
+
     frame.Destroy()
 
     print("  -> Búsqueda y guardado en favoritos de canal/lista como contenedor validados correctamente.")

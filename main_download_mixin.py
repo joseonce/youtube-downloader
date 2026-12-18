@@ -753,7 +753,8 @@ class MainDownloadMixin:
                         )
                         if res == wx.YES:
                             try:
-                                os.startfile(ruta)
+                                from media_utils import abrir_archivo_o_carpeta
+                                abrir_archivo_o_carpeta(ruta)
                             except Exception as ex:
                                 wx.MessageBox(f"No se pudo abrir el archivo:\n{ex}", "Error", wx.OK | wx.ICON_ERROR, self)
                     else:

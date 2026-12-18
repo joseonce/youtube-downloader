@@ -1,0 +1,101 @@
+name: Build macOS (arm64 & x86_64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag de Release de GitHub donde adjuntar los ZIP de macOS (ej. v1.6.9). Dejar vacío si solo se desea generar artefactos."
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            brew_prefix: /opt/homebrew
+          - arch: x86_64
+            runner: macos-15-intel
+            brew_prefix: /usr/local
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12 (${{ matrix.arch }})
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.arch }}
+
+      - name: Install native macOS dependencies (mpv & ffmpeg)
+        run: |
+          echo "Arch: $(uname -m), Brew: ${{ matrix.brew_prefix }}"
+          brew update
+          brew install mpv ffmpeg
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install wxPython yt-dlp accessible-output2 python-mpv pyinstaller pytest
+
+      - name: Download universal yt-dlp_macos into bin/
+        run: |
+          mkdir -p bin
+          curl -fL "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_macos" -o bin/yt-dlp
+          chmod +x bin/yt-dlp
+          ./bin/yt-dlp --version
+
+      - name: Run cross-platform and unit tests on macOS (${{ matrix.arch }})
+        run: |
+          python -c "import wx, mpv, ui_mpv, config_manager, updater; ui_mpv.init_mpv_env(); print('Arch:', config_manager.get_arch(), 'mpv:', ui_mpv.get_mpv_module() is not None, 'ffmpeg:', config_manager.get_ffmpeg_dir())"
+          python -m pytest tests/test_cross_platform.py tests/test_updater.py tests/test_favorites.py tests/test_transcription.py -q
+
+      - name: Build YouTubeDownloader.app with PyInstaller
+        run: |
+          python -m PyInstaller --noconfirm YouTubeDownloader.spec
+
+      - name: Sign ad-hoc & package ZIP (${{ matrix.arch }})
+        run: |
+          python build_package.py
+          ls -lh YouTubeDownloader-macOS-*.zip
+          codesign --verify --deep --strict dist/YouTubeDownloader.app
+          test -f "YouTubeDownloader-macOS-${{ matrix.arch }}.zip"
+
+      - name: Upload macOS ${{ matrix.arch }} artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YouTubeDownloader-macOS-${{ matrix.arch }}
+          path: YouTubeDownloader-macOS-${{ matrix.arch }}.zip
+
+      - name: Attach macOS ${{ matrix.arch }} ZIP to GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          fi
+          echo "Adjuntando YouTubeDownloader-macOS-${{ matrix.arch }}.zip a la release $TAG..."
+          for i in 1 2 3 4 5; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "YouTubeDownloader-macOS-${{ matrix.arch }}.zip" --clobber
+              exit 0
+            fi
+            echo "Esperando a que exista la release $TAG (intento $i/5)..."
+            sleep 5
+          done
+          echo "::error::No se encontró la release $TAG para subir el artefacto."
+          exit 1

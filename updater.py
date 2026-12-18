@@ -5,6 +5,7 @@ aplica la actualización mediante un script de relevo sin perder configuraciones
 """
 
 import os
+import platform
 import sys
 import json
 import time
@@ -18,7 +19,7 @@ from update_transaction import UPDATE_SCRIPT
 import wx
 import accessibility
 
-APP_VERSION = "1.6.8"
+APP_VERSION = "1.6.9"
 APP_NAME = "Descargador de YouTube"
 CHECK_UPDATE_URL = "https://raw.githubusercontent.com/joseonce/youtube-downloader/main/version.json"
 FALLBACK_UPDATE_URL = "https://buscaapps.com/youtube/version.json"
@@ -44,17 +45,29 @@ def parse_version(v_str):
         return (0, 0, 0)
 
 
+def get_platform_update_url(data: dict) -> str:
+    """Retorna la URL de descarga del paquete correspondiente al sistema operativo y arquitectura."""
+    if not isinstance(data, dict):
+        return ""
+    if sys.platform == 'darwin':
+        arch = (platform.machine() or '').lower()
+        if arch in ('arm64', 'aarch64'):
+            return data.get("mac_arm64_url") or ""
+        return data.get("mac_x86_64_url") or ""
+    return data.get("url") or ""
+
+
 def check_for_app_update():
     """
     Consulta version.json en GitHub (servidor principal) o buscaapps.com (servidor de respaldo).
-    Retorna el diccionario con la información si hay una versión superior,
-    o None si ya está al día o aún no se ha publicado version.json.
+    Retorna el diccionario con la información si hay una versión superior compatible con esta plataforma,
+    o None si ya está al día o aún no se ha publicado paquete para este sistema.
     """
     for url in (CHECK_UPDATE_URL, FALLBACK_UPDATE_URL):
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": f"YouTubeDownloader/{APP_VERSION} (Portable; Windows)"}
+                headers={"User-Agent": f"YouTubeDownloader/{APP_VERSION} ({sys.platform}; {platform.machine()})"}
             )
             with urllib.request.urlopen(req, timeout=8) as response:
                 if response.status == 200:
@@ -62,6 +75,8 @@ def check_for_app_update():
                     data = json.loads(content)
                     remote_ver = data.get("version", "0.0.0")
                     if parse_version(remote_ver) > parse_version(APP_VERSION):
+                        if sys.platform == 'darwin' and not get_platform_update_url(data):
+                            return None
                         return data
                     return None
         except urllib.error.HTTPError as e:
@@ -72,52 +87,118 @@ def check_for_app_update():
     return None
 
 
+def _resolve_mac_app_bundle_path():
+    """Retorna la ruta al bundle .app actual en macOS, o None si se ejecuta sin empaquetar."""
+    if sys.platform != 'darwin' or not getattr(sys, 'frozen', False):
+        return None
+    norm = os.path.normpath(sys.executable)
+    parts = norm.split(os.sep)
+    if len(parts) >= 4 and parts[-2] == 'MacOS' and parts[-3] == 'Contents' and parts[-4].endswith('.app'):
+        return os.path.join(os.sep, *parts[:-3]) if norm.startswith(os.sep) else os.path.join(*parts[:-3])
+    return None
+
+
+def _launch_macos_updater(zip_path, work):
+    """Instala el paquete .app actualizado en macOS conservando enlaces simbólicos y firmas."""
+    package = os.path.join(work, "package.zip")
+    shutil.move(zip_path, package)
+
+    current_app = _resolve_mac_app_bundle_path()
+    dest_app = current_app or os.path.join(os.path.expanduser("~"), "Applications", "YouTubeDownloader.app")
+    ready_file = os.path.join(work, "ready.flag")
+    script_path = os.path.join(work, "install_mac.sh")
+
+    sh_lines = [
+        "#!/bin/sh",
+        f'PID="{os.getpid()}"',
+        f'PKG="{package}"',
+        f'WORK="{work}"',
+        f'DEST_APP="{dest_app}"',
+        f'READY="{ready_file}"',
+        'while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done',
+        'EXTRACT="$WORK/extracted"',
+        'mkdir -p "$EXTRACT"',
+        'ditto -xk "$PKG" "$EXTRACT" 2>/dev/null || unzip -q -o "$PKG" -d "$EXTRACT"',
+        'NEW_APP=$(find "$EXTRACT" -maxdepth 3 -name "*.app" -print -quit)',
+        'if [ -n "$NEW_APP" ] && [ -d "$NEW_APP" ]; then',
+        '  DEST_PARENT=$(dirname "$DEST_APP")',
+        '  if [ ! -w "$DEST_PARENT" ]; then',
+        '    DEST_PARENT="$HOME/Applications"',
+        '    mkdir -p "$DEST_PARENT"',
+        '    DEST_APP="$DEST_PARENT/$(basename "$NEW_APP")"',
+        '  fi',
+        '  BACKUP="$WORK/backup.app"',
+        '  [ -d "$DEST_APP" ] && mv "$DEST_APP" "$BACKUP"',
+        '  if mv "$NEW_APP" "$DEST_APP"; then',
+        '    xattr -dr com.apple.quarantine "$DEST_APP" 2>/dev/null || true',
+        '    open -n "$DEST_APP" --args --update-ready "$READY"',
+        '  elif [ -d "$BACKUP" ]; then',
+        '    mv "$BACKUP" "$DEST_APP"',
+        '    open -n "$DEST_APP"',
+        '  fi',
+        'fi',
+        'rm -rf "$WORK" 2>/dev/null || true',
+    ]
+    with open(script_path, "w", encoding="utf-8", newline="\n") as stream:
+        stream.write("\n".join(sh_lines) + "\n")
+    os.chmod(script_path, 0o755)
+    subprocess.Popen(
+        ["/bin/sh", script_path],
+        cwd=tempfile.gettempdir(),
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True, close_fds=True,
+    )
+
+
 def launch_portable_updater(zip_path):
     """Preparar el relevo independiente; cerrar solo cuando ya se haya lanzado."""
     base_dir = get_base_dir()
     work = tempfile.mkdtemp(prefix="yt_update_")
     try:
-        package = os.path.join(work, "package.zip")
-        shutil.move(zip_path, package)
+        if sys.platform == 'darwin':
+            _launch_macos_updater(zip_path, work)
+        else:
+            package = os.path.join(work, "package.zip")
+            shutil.move(zip_path, package)
 
-        work_sound = None
-        base_sound = os.path.join(base_dir, "resources", "sounds", "espera.wav")
-        if not os.path.isfile(base_sound):
-            try:
-                import sound_manager
-                sound_manager.ensure_sound_files()
-            except Exception:
-                pass
-        if os.path.isfile(base_sound):
-            try:
-                work_sound = os.path.join(work, "espera.wav")
-                shutil.copy2(base_sound, work_sound)
-            except Exception:
-                work_sound = None
+            work_sound = None
+            base_sound = os.path.join(base_dir, "resources", "sounds", "espera.wav")
+            if not os.path.isfile(base_sound):
+                try:
+                    import sound_manager
+                    sound_manager.ensure_sound_files()
+                except Exception:
+                    pass
+            if os.path.isfile(base_sound):
+                try:
+                    work_sound = os.path.join(work, "espera.wav")
+                    shutil.copy2(base_sound, work_sound)
+                except Exception:
+                    work_sound = None
 
-        settings = {
-            "target": base_dir,
-            "work": work,
-            "zip": package,
-            "sound": work_sound,
-            "token": uuid.uuid4().hex,
-            "pid": os.getpid(),
-            "entry": os.path.basename(sys.executable) if getattr(sys, "frozen", False) else "app.py",
-            "python": None if getattr(sys, "frozen", False) else sys.executable,
-        }
-        settings_path = os.path.join(work, "settings.json")
-        script_path = os.path.join(work, "install.ps1")
-        with open(settings_path, "w", encoding="utf-8") as stream:
-            json.dump(settings, stream, ensure_ascii=False)
-        with open(script_path, "w", encoding="utf-8-sig") as stream:
-            stream.write(UPDATE_SCRIPT)
-        subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-WindowStyle", "Hidden", "-File", script_path, "-Settings", settings_path],
-            cwd=tempfile.gettempdir(),
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True,
-        )
+            settings = {
+                "target": base_dir,
+                "work": work,
+                "zip": package,
+                "sound": work_sound,
+                "token": uuid.uuid4().hex,
+                "pid": os.getpid(),
+                "entry": os.path.basename(sys.executable) if getattr(sys, "frozen", False) else "app.py",
+                "python": None if getattr(sys, "frozen", False) else sys.executable,
+            }
+            settings_path = os.path.join(work, "settings.json")
+            script_path = os.path.join(work, "install.ps1")
+            with open(settings_path, "w", encoding="utf-8") as stream:
+                json.dump(settings, stream, ensure_ascii=False)
+            with open(script_path, "w", encoding="utf-8-sig") as stream:
+                stream.write(UPDATE_SCRIPT)
+            subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-WindowStyle", "Hidden", "-File", script_path, "-Settings", settings_path],
+                cwd=tempfile.gettempdir(),
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True,
+            )
     except Exception:
         shutil.rmtree(work)
         raise
@@ -161,8 +242,8 @@ class AppUpdateDialog(wx.Dialog):
         self.update_info = update_info
         self.v_nueva = update_info.get("version", "Desconocida")
         self.fecha = update_info.get("date", "")
-        self.download_url = update_info.get("url", "")
-        self.fallback_download_url = update_info.get("fallback_url", "")
+        self.download_url = get_platform_update_url(update_info)
+        self.fallback_download_url = "" if sys.platform == 'darwin' else update_info.get("fallback_url", "")
         self._is_downloading = False
 
         sizer = wx.BoxSizer(wx.VERTICAL)
