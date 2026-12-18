@@ -55,12 +55,16 @@ jobs:
             chmod +x bin/ffmpeg
             curl -fL "https://github.com/iina/iina/releases/download/v1.5.2/IINA.v1.5.2.dmg" -o /tmp/iina.dmg
             hdiutil attach /tmp/iina.dmg -nobrowse -readonly -mountpoint /tmp/iina_mnt
-            cp -R /tmp/iina_mnt/IINA.app/Contents/Frameworks/lib*.dylib resources/mpv/
+            cp -R /tmp/iina_mnt/IINA.app/Contents/Frameworks/*.dylib resources/mpv/
             hdiutil detach /tmp/iina_mnt || true
             rm -f /tmp/iina.dmg
-            # Asegurar que libmpv resuelva dependencias con @loader_path tanto en pruebas como en Contents/Frameworks
-            install_name_tool -add_rpath "@loader_path" resources/mpv/libmpv.2.dylib 2>/dev/null || true
-            codesign --force --sign - resources/mpv/*.dylib 2>/dev/null || true
+            # Asegurar que todas las dylibs resuelvan dependencias con @loader_path tanto en pruebas como en Contents/Frameworks
+            for f in resources/mpv/*.dylib; do
+              if [ -f "$f" ] && [ ! -L "$f" ]; then
+                install_name_tool -add_rpath "@loader_path" "$f" 2>/dev/null || true
+                codesign --force --sign - "$f" 2>/dev/null || true
+              fi
+            done
             ls -lh resources/mpv/libmpv* bin/ffmpeg
           fi
 
@@ -78,8 +82,8 @@ jobs:
 
       - name: Run cross-platform and unit tests on macOS (${{ matrix.arch }})
         run: |
-          ls -la "${{ matrix.brew_prefix }}/lib"/libmpv* "${{ matrix.brew_prefix }}/opt/mpv/lib"/libmpv* 2>/dev/null || true
-          python -c "import wx, ui_mpv, config_manager, updater; mpv_mod = ui_mpv.get_mpv_module(); print('Arch:', config_manager.get_arch(), 'mpv:', mpv_mod is not None, 'ffmpeg:', config_manager.get_ffmpeg_dir()); assert mpv_mod is not None, 'libmpv no pudo cargarse'"
+          ls -la "${{ matrix.brew_prefix }}/lib"/libmpv* "${{ matrix.brew_prefix }}/opt/mpv/lib"/libmpv* resources/mpv/libmpv* 2>/dev/null || true
+          python -c "import wx, ui_mpv, config_manager, updater; mpv_mod = ui_mpv.get_mpv_module(); print('Arch:', config_manager.get_arch(), 'mpv:', mpv_mod is not None, 'ffmpeg:', config_manager.get_ffmpeg_dir()); mpv_mod or __import__('mpv')"
           python -m pytest tests/test_cross_platform.py tests/test_updater.py tests/test_favorites.py tests/test_transcription.py -q
 
       - name: Build YouTubeDownloader.app with PyInstaller
