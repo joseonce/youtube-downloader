@@ -74,12 +74,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install wxPython yt-dlp accessible-output2 python-mpv pyinstaller pytest
 
-      - name: Download universal yt-dlp_macos into bin/
+      - name: Download & archive universal yt-dlp_macos into resources/bin/
         run: |
-          mkdir -p bin
+          mkdir -p bin resources/bin
           curl -fL "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_macos" -o bin/yt-dlp
           chmod +x bin/yt-dlp
           ./bin/yt-dlp --version
+          python -c "import zipfile; zf=zipfile.ZipFile('resources/bin/yt-dlp_macos.zip', 'w', compression=zipfile.ZIP_DEFLATED); zf.write('bin/yt-dlp', arcname='yt-dlp'); zf.close()"
+          ls -lh resources/bin/yt-dlp_macos.zip
 
       - name: Run cross-platform and unit tests on macOS (${{ matrix.arch }})
         run: |
@@ -100,13 +102,16 @@ jobs:
 
       - name: Smoke-test extracted .app bundle (${{ matrix.arch }})
         run: |
-          rm -rf /tmp/test_mac_app
-          mkdir -p /tmp/test_mac_app
+          rm -rf /tmp/test_mac_app /tmp/test_mac_home
+          mkdir -p /tmp/test_mac_app /tmp/test_mac_home
           ditto -xk "YouTubeDownloader-macOS-${{ matrix.arch }}.zip" /tmp/test_mac_app
           ls -la "/tmp/test_mac_app/YouTubeDownloader.app/Contents/MacOS"
-          ls -la "/tmp/test_mac_app/YouTubeDownloader.app/Contents/Frameworks" | head -n 40
-          ls -la "/tmp/test_mac_app/YouTubeDownloader.app/Contents/Resources" | head -n 40
-          "/tmp/test_mac_app/YouTubeDownloader.app/Contents/MacOS/YouTubeDownloader" --smoke-test
+          ls -la "/tmp/test_mac_app/YouTubeDownloader.app/Contents/Resources/resources/bin"
+          otool -L "/tmp/test_mac_app/YouTubeDownloader.app/Contents/Frameworks/ffmpeg" | head -n 30 || true
+          otool -L "/tmp/test_mac_app/YouTubeDownloader.app/Contents/Frameworks/libmpv.2.dylib" | head -n 30 || true
+          cd /tmp/test_mac_app
+          env -i HOME=/tmp/test_mac_home PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp \
+            "/tmp/test_mac_app/YouTubeDownloader.app/Contents/MacOS/YouTubeDownloader" --smoke-test
 
       - name: Upload macOS ${{ matrix.arch }} artifact
         uses: actions/upload-artifact@v4

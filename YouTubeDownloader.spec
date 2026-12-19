@@ -52,22 +52,16 @@ if sys.platform == 'darwin':
             if fname.endswith('.dylib'):
                 binaries.append((os.path.realpath(os.path.join(mac_mpv_dir, fname)), '.'))
 
-    # Empaquetar ffmpeg y yt-dlp en bin/ dentro del bundle macOS
+    # Empaquetar ffmpeg directamente en Frameworks ('.') junto a sus dylibs;
+    # yt-dlp_macos se incluye en resources/bin/yt-dlp_macos.zip como recurso inmutable
+    # para no corromper su archivo PKG embebido de PyInstaller al firmar el bundle.
     ffmpeg_bin = None
     for cand in ([os.path.join(os.getcwd(), 'bin', 'ffmpeg')] + [os.path.join(p, 'bin', 'ffmpeg') for p in brew_prefixes] + [shutil.which('ffmpeg')]):
         if cand and os.path.isfile(cand):
             ffmpeg_bin = os.path.realpath(cand)
             break
     if ffmpeg_bin:
-        binaries.append((ffmpeg_bin, 'bin'))
-
-    ytdlp_bin = None
-    for cand in (os.path.join(os.getcwd(), 'bin', 'yt-dlp'), os.path.join(os.getcwd(), 'bin', 'yt-dlp_macos'), shutil.which('yt-dlp')):
-        if cand and os.path.isfile(cand):
-            ytdlp_bin = os.path.realpath(cand)
-            break
-    if ytdlp_bin:
-        binaries.append((ytdlp_bin, 'bin'))
+        binaries.append((ffmpeg_bin, '.'))
 
     # Recursos, documentación y metadatos dentro del bundle .app
     if os.path.isdir('docs'):

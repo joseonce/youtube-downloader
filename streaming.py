@@ -97,9 +97,11 @@ def get_ytdlp_download_target():
     current_exe = get_external_ytdlp_exe()
     if current_exe and os.path.isfile(current_exe):
         dest_dir = os.path.dirname(current_exe)
-        # En macOS no sobrescribir Homebrew /usr/local/bin o /opt/homebrew/bin ni bundles de solo lectura
+        # En macOS no sobrescribir Homebrew /usr/local/bin o /opt/homebrew/bin ni bundles .app firmados
+        norm_dir = dest_dir.replace('\\', '/')
         is_homebrew = IS_MACOS and (dest_dir.startswith('/opt/homebrew') or dest_dir.startswith('/usr/local/Cellar'))
-        if not is_homebrew and os.access(dest_dir, os.W_OK):
+        in_app_bundle = IS_MACOS and ('.app/Contents/' in norm_dir or norm_dir.endswith('.app/Contents'))
+        if not is_homebrew and not in_app_bundle and os.access(dest_dir, os.W_OK):
             return current_exe
 
     bin_dir = get_bin_dir()

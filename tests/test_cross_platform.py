@@ -125,3 +125,47 @@ def test_cross_platform_open_and_sound_fallback():
         sound_manager._play_mpv_sound_file('/tmp/espera.wav', '')
         mock_afplay.assert_called_once()
         assert mock_afplay.call_args[0][0] == ['afplay', '/tmp/espera.wav']
+
+
+def test_macos_bundled_ytdlp_extraction_and_update_target():
+    import zipfile
+    import config_manager
+    import streaming
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fake_mac_exe = os.path.join(tmp, 'Applications', 'YouTubeDownloader.app', 'Contents', 'MacOS', 'YouTubeDownloader')
+        fake_res_bin = os.path.join(tmp, 'Applications', 'YouTubeDownloader.app', 'Contents', 'Resources', 'resources', 'bin')
+        fake_fw_bin = os.path.join(tmp, 'Applications', 'YouTubeDownloader.app', 'Contents', 'Frameworks', 'bin')
+        os.makedirs(os.path.dirname(fake_mac_exe), exist_ok=True)
+        os.makedirs(fake_res_bin, exist_ok=True)
+        os.makedirs(fake_fw_bin, exist_ok=True)
+
+        zip_bundle = os.path.join(fake_res_bin, 'yt-dlp_macos.zip')
+        with zipfile.ZipFile(zip_bundle, 'w') as zf:
+            zf.writestr('yt-dlp', b'#!/bin/sh\necho 2026.12.19\n')
+
+        fake_home = os.path.join(tmp, 'home')
+        os.makedirs(fake_home, exist_ok=True)
+
+        with patch.object(config_manager, 'IS_WINDOWS', False), \
+             patch.object(config_manager, 'IS_MACOS', True), \
+             patch.object(streaming, 'IS_MACOS', True, create=True), \
+             patch.object(sys, 'platform', 'darwin'), \
+             patch.object(sys, 'frozen', True, create=True), \
+             patch.object(sys, 'executable', fake_mac_exe), \
+             patch('config_manager.os.path.expanduser', return_value=fake_home):
+            extracted = config_manager.get_external_ytdlp_exe()
+            expected_user_bin = os.path.join(fake_home, 'Library', 'Application Support', 'YouTubeDownloader', 'bin', 'yt-dlp')
+            assert extracted == expected_user_bin
+            assert os.path.isfile(extracted)
+            with open(extracted, 'rb') as f:
+                assert b'2026.12.19' in f.read()
+
+            # Aunque hubiera un binario dentro del bundle .app, get_ytdlp_download_target no debe sobrescribir .app/Contents/
+            stale_bundle_exe = os.path.join(fake_fw_bin, 'yt-dlp')
+            with open(stale_bundle_exe, 'wb') as f:
+                f.write(b'old')
+            with patch('streaming.get_external_ytdlp_exe', return_value=stale_bundle_exe):
+                target = streaming.get_ytdlp_download_target()
+                assert '.app/Contents/' not in target.replace('\\', '/')
+                assert target == expected_user_bin

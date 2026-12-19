@@ -83,47 +83,47 @@ class YouTubeApp(wx.App):
         import config_manager
         import ui_mpv
         errors = []
-        print("SMOKE: platform=", sys.platform, "arch=", config_manager.get_arch(), "frozen=", getattr(sys, 'frozen', False))
-        print("SMOKE: config_dir=", config_manager.get_config_dir())
-        print("SMOKE: docs_dir=", config_manager.get_docs_dir(), "exists=", os.path.isdir(config_manager.get_docs_dir()))
-        print("SMOKE: resources_dir=", config_manager.get_resources_dir(), "exists=", os.path.isdir(config_manager.get_resources_dir()))
+        print("SMOKE: platform=", sys.platform, "arch=", config_manager.get_arch(), "frozen=", getattr(sys, 'frozen', False), flush=True)
+        print("SMOKE: config_dir=", config_manager.get_config_dir(), flush=True)
+        print("SMOKE: docs_dir=", config_manager.get_docs_dir(), "exists=", os.path.isdir(config_manager.get_docs_dir()), flush=True)
+        print("SMOKE: resources_dir=", config_manager.get_resources_dir(), "exists=", os.path.isdir(config_manager.get_resources_dir()), flush=True)
 
         ytdlp = config_manager.get_external_ytdlp_exe()
-        print("SMOKE: ytdlp=", ytdlp)
+        print("SMOKE: ytdlp=", ytdlp, flush=True)
         if not ytdlp:
             errors.append("yt-dlp no encontrado")
         else:
             try:
                 r = subprocess.run([ytdlp, '--version'], capture_output=True, text=True, timeout=15)
-                print("SMOKE: ytdlp --version rc=", r.returncode, "out=", r.stdout.strip(), "err=", r.stderr.strip())
+                print("SMOKE: ytdlp --version rc=", r.returncode, "out=", r.stdout.strip(), "err=", r.stderr.strip(), flush=True)
                 if r.returncode != 0:
                     errors.append(f"yt-dlp fallo rc={r.returncode}: {r.stderr.strip()}")
             except Exception as ex:
                 errors.append(f"yt-dlp excepcion: {ex}")
 
         ffdir = config_manager.get_ffmpeg_dir()
-        print("SMOKE: ffmpeg_dir=", ffdir)
+        print("SMOKE: ffmpeg_dir=", ffdir, flush=True)
         if not ffdir:
             errors.append("ffmpeg no encontrado")
         else:
             try:
                 ffexe = os.path.join(ffdir, config_manager.get_exe_name('ffmpeg'))
                 r = subprocess.run([ffexe, '-version'], capture_output=True, text=True, timeout=15)
-                print("SMOKE: ffmpeg -version rc=", r.returncode, "first_line=", (r.stdout.splitlines() or [''])[0])
+                print("SMOKE: ffmpeg -version rc=", r.returncode, "first_line=", (r.stdout.splitlines() or [''])[0], flush=True)
                 if r.returncode != 0:
                     errors.append(f"ffmpeg fallo rc={r.returncode}")
             except Exception as ex:
                 errors.append(f"ffmpeg excepcion: {ex}")
 
         mpv_mod = ui_mpv.get_mpv_module()
-        print("SMOKE: mpv_mod=", mpv_mod is not None)
+        print("SMOKE: mpv_mod=", mpv_mod is not None, flush=True)
         if not mpv_mod:
             errors.append("mpv_mod es None")
         else:
             try:
                 p = mpv_mod.MPV(hwdec='no', osc=False, ytdl=False)
                 p.terminate()
-                print("SMOKE: mpv instance OK")
+                print("SMOKE: mpv instance OK", flush=True)
             except Exception as ex:
                 errors.append(f"mpv instancia fallo: {ex}")
 
@@ -133,10 +133,12 @@ class YouTubeApp(wx.App):
             self.frame.Destroy()
         except Exception:
             pass
+        sys.stdout.flush()
+        sys.stderr.flush()
         if errors:
-            print("SMOKE_ERRORS:", errors, file=sys.stderr)
+            print("SMOKE_ERRORS:", errors, file=sys.stderr, flush=True)
             os._exit(1)
-        print("SMOKE_OK")
+        print("SMOKE_OK", flush=True)
         os._exit(0)
 
     def _confirm_update_ready(self):

@@ -318,8 +318,67 @@ def _iter_extra_tool_dirs():
     return seen
 
 
+def _ensure_bundled_ytdlp_extracted():
+    """En macOS extrae yt-dlp_macos desde resources/bin/yt-dlp_macos.zip a carpeta escribible del usuario."""
+    if not IS_MACOS:
+        return None
+    target_name = get_exe_name('yt-dlp')
+    writable_dirs = []
+    for d in (get_bin_dir(), get_app_data_dir()):
+        if d and d not in writable_dirs:
+            writable_dirs.append(d)
+    for wd in writable_dirs:
+        cand = os.path.join(wd, target_name)
+        if os.path.isfile(cand):
+            return cand
+
+    zip_path = None
+    for root in _get_bundle_resources_dirs():
+        for rel in (os.path.join('resources', 'bin', 'yt-dlp_macos.zip'), os.path.join('bin', 'yt-dlp_macos.zip')):
+            cand_zip = os.path.join(root, rel)
+            if os.path.isfile(cand_zip):
+                zip_path = cand_zip
+                break
+        if zip_path:
+            break
+    if not zip_path:
+        return None
+
+    dest_dir = get_app_data_dir()
+    dest_exe = os.path.join(dest_dir, target_name)
+    tmp_exe = f"{dest_exe}.{os.getpid()}.tmp"
+    try:
+        import zipfile
+        os.makedirs(dest_dir, exist_ok=True)
+        with zipfile.ZipFile(zip_path, 'r') as zf:
+            members = [m for m in zf.infolist() if not m.is_dir()]
+            if not members:
+                return None
+            target_member = next(
+                (m for m in members if os.path.basename(m.filename) in ('yt-dlp', 'yt-dlp_macos')),
+                max(members, key=lambda m: m.file_size),
+            )
+            with zf.open(target_member, 'r') as src, open(tmp_exe, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+        os.chmod(tmp_exe, 0o755)
+        os.replace(tmp_exe, dest_exe)
+        return dest_exe
+    except Exception:
+        try:
+            if os.path.exists(tmp_exe):
+                os.remove(tmp_exe)
+        except Exception:
+            pass
+        return None
+
+
 def get_external_ytdlp_exe():
     """Retorna la ruta al binario yt-dlp buscando en bin/, paquete, datos de usuario y PATH."""
+    if IS_MACOS:
+        extracted = _ensure_bundled_ytdlp_extracted()
+        if extracted and os.path.isfile(extracted):
+            return extracted
+
     candidates_names = [get_exe_name('yt-dlp')]
     if IS_MACOS:
         candidates_names.append('yt-dlp_macos')
