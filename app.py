@@ -49,12 +49,95 @@ class YouTubeApp(wx.App):
         accessibility.init_accessibility()
         
         # Crear y mostrar la ventana principal
-        self.frame = MainFrame()
-        self.SetTopWindow(self.frame)
-        self.frame.Show(True)
+        try:
+            self.frame = MainFrame()
+            self.SetTopWindow(self.frame)
+            self.frame.Show(True)
+        except Exception as e:
+            try:
+                import traceback
+                from config_manager import get_config_dir
+                err_log = os.path.join(get_config_dir(), 'startup_error.log')
+                with open(err_log, 'w', encoding='utf-8') as ef:
+                    ef.write(traceback.format_exc())
+            except Exception:
+                pass
+            if '--smoke-test' in sys.argv:
+                raise
+            try:
+                wx.MessageBox(f"Error al iniciar la aplicación:\n\n{e}", "Error de inicio", wx.OK | wx.ICON_ERROR)
+            except Exception:
+                pass
+            return False
+
         confirm_update_ready()
         wx.CallAfter(self._confirm_update_ready)
+
+        if '--smoke-test' in sys.argv:
+            wx.CallLater(1200, self._run_smoke_checks_and_exit)
         return True
+
+    def _run_smoke_checks_and_exit(self):
+        """Ejecuta verificación integral dentro del binario congelado y cierra limpiamente."""
+        import subprocess
+        import config_manager
+        import ui_mpv
+        errors = []
+        print("SMOKE: platform=", sys.platform, "arch=", config_manager.get_arch(), "frozen=", getattr(sys, 'frozen', False))
+        print("SMOKE: config_dir=", config_manager.get_config_dir())
+        print("SMOKE: docs_dir=", config_manager.get_docs_dir(), "exists=", os.path.isdir(config_manager.get_docs_dir()))
+        print("SMOKE: resources_dir=", config_manager.get_resources_dir(), "exists=", os.path.isdir(config_manager.get_resources_dir()))
+
+        ytdlp = config_manager.get_external_ytdlp_exe()
+        print("SMOKE: ytdlp=", ytdlp)
+        if not ytdlp:
+            errors.append("yt-dlp no encontrado")
+        else:
+            try:
+                r = subprocess.run([ytdlp, '--version'], capture_output=True, text=True, timeout=15)
+                print("SMOKE: ytdlp --version rc=", r.returncode, "out=", r.stdout.strip(), "err=", r.stderr.strip())
+                if r.returncode != 0:
+                    errors.append(f"yt-dlp fallo rc={r.returncode}: {r.stderr.strip()}")
+            except Exception as ex:
+                errors.append(f"yt-dlp excepcion: {ex}")
+
+        ffdir = config_manager.get_ffmpeg_dir()
+        print("SMOKE: ffmpeg_dir=", ffdir)
+        if not ffdir:
+            errors.append("ffmpeg no encontrado")
+        else:
+            try:
+                ffexe = os.path.join(ffdir, config_manager.get_exe_name('ffmpeg'))
+                r = subprocess.run([ffexe, '-version'], capture_output=True, text=True, timeout=15)
+                print("SMOKE: ffmpeg -version rc=", r.returncode, "first_line=", (r.stdout.splitlines() or [''])[0])
+                if r.returncode != 0:
+                    errors.append(f"ffmpeg fallo rc={r.returncode}")
+            except Exception as ex:
+                errors.append(f"ffmpeg excepcion: {ex}")
+
+        mpv_mod = ui_mpv.get_mpv_module()
+        print("SMOKE: mpv_mod=", mpv_mod is not None)
+        if not mpv_mod:
+            errors.append("mpv_mod es None")
+        else:
+            try:
+                p = mpv_mod.MPV(hwdec='no', osc=False, ytdl=False)
+                p.terminate()
+                print("SMOKE: mpv instance OK")
+            except Exception as ex:
+                errors.append(f"mpv instancia fallo: {ex}")
+
+        self._smoke_errors = errors
+        try:
+            self.frame._is_shutting_down = True
+            self.frame.Destroy()
+        except Exception:
+            pass
+        if errors:
+            print("SMOKE_ERRORS:", errors, file=sys.stderr)
+            os._exit(1)
+        print("SMOKE_OK")
+        os._exit(0)
 
     def _confirm_update_ready(self):
         """Confirmar al instalador que la interfaz ya procesa eventos."""

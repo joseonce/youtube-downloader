@@ -98,6 +98,16 @@ jobs:
           codesign --verify --deep --strict dist/YouTubeDownloader.app
           test -f "YouTubeDownloader-macOS-${{ matrix.arch }}.zip"
 
+      - name: Smoke-test extracted .app bundle (${{ matrix.arch }})
+        run: |
+          rm -rf /tmp/test_mac_app
+          mkdir -p /tmp/test_mac_app
+          ditto -xk "YouTubeDownloader-macOS-${{ matrix.arch }}.zip" /tmp/test_mac_app
+          ls -la "/tmp/test_mac_app/YouTubeDownloader.app/Contents/MacOS"
+          ls -la "/tmp/test_mac_app/YouTubeDownloader.app/Contents/Frameworks" | head -n 40
+          ls -la "/tmp/test_mac_app/YouTubeDownloader.app/Contents/Resources" | head -n 40
+          "/tmp/test_mac_app/YouTubeDownloader.app/Contents/MacOS/YouTubeDownloader" --smoke-test
+
       - name: Upload macOS ${{ matrix.arch }} artifact
         uses: actions/upload-artifact@v4
         with:
