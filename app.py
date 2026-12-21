@@ -88,33 +88,7 @@ class YouTubeApp(wx.App):
         print("SMOKE: docs_dir=", config_manager.get_docs_dir(), "exists=", os.path.isdir(config_manager.get_docs_dir()), flush=True)
         print("SMOKE: resources_dir=", config_manager.get_resources_dir(), "exists=", os.path.isdir(config_manager.get_resources_dir()), flush=True)
 
-        ytdlp = config_manager.get_external_ytdlp_exe()
-        print("SMOKE: ytdlp=", ytdlp, flush=True)
-        if not ytdlp:
-            errors.append("yt-dlp no encontrado")
-        else:
-            try:
-                r = subprocess.run([ytdlp, '--version'], capture_output=True, text=True, timeout=15)
-                print("SMOKE: ytdlp --version rc=", r.returncode, "out=", r.stdout.strip(), "err=", r.stderr.strip(), flush=True)
-                if r.returncode != 0:
-                    errors.append(f"yt-dlp fallo rc={r.returncode}: {r.stderr.strip()}")
-            except Exception as ex:
-                errors.append(f"yt-dlp excepcion: {ex}")
-
-        ffdir = config_manager.get_ffmpeg_dir()
-        print("SMOKE: ffmpeg_dir=", ffdir, flush=True)
-        if not ffdir:
-            errors.append("ffmpeg no encontrado")
-        else:
-            try:
-                ffexe = os.path.join(ffdir, config_manager.get_exe_name('ffmpeg'))
-                r = subprocess.run([ffexe, '-version'], capture_output=True, text=True, timeout=15)
-                print("SMOKE: ffmpeg -version rc=", r.returncode, "first_line=", (r.stdout.splitlines() or [''])[0], flush=True)
-                if r.returncode != 0:
-                    errors.append(f"ffmpeg fallo rc={r.returncode}")
-            except Exception as ex:
-                errors.append(f"ffmpeg excepcion: {ex}")
-
+        # Inicializar libmpv PRIMERO para verificar que no contamina DYLD_LIBRARY_PATH de yt-dlp
         mpv_mod = ui_mpv.get_mpv_module()
         print("SMOKE: mpv_mod=", mpv_mod is not None, flush=True)
         if not mpv_mod:
@@ -126,6 +100,43 @@ class YouTubeApp(wx.App):
                 print("SMOKE: mpv instance OK", flush=True)
             except Exception as ex:
                 errors.append(f"mpv instancia fallo: {ex}")
+
+        if sys.platform == 'darwin':
+            dyld_cur = os.environ.get('DYLD_LIBRARY_PATH', '')
+            if '.app/Contents/' in dyld_cur:
+                errors.append(f"DYLD_LIBRARY_PATH contaminado: {dyld_cur}")
+
+        clean_env = config_manager.get_clean_subprocess_env()
+        ytdlp = config_manager.get_external_ytdlp_exe()
+        print("SMOKE: ytdlp=", ytdlp, flush=True)
+        if not ytdlp:
+            errors.append("yt-dlp no encontrado")
+        else:
+            try:
+                r = subprocess.run([ytdlp, '--version'], capture_output=True, text=True, timeout=15, env=clean_env)
+                print("SMOKE: ytdlp (clean env) --version rc=", r.returncode, "out=", r.stdout.strip(), "err=", r.stderr.strip(), flush=True)
+                if r.returncode != 0:
+                    errors.append(f"yt-dlp fallo rc={r.returncode}: {r.stderr.strip()}")
+                r_def = subprocess.run([ytdlp, '--version'], capture_output=True, text=True, timeout=15)
+                print("SMOKE: ytdlp (default env) --version rc=", r_def.returncode, "out=", r_def.stdout.strip(), flush=True)
+                if r_def.returncode != 0:
+                    errors.append(f"yt-dlp default env fallo rc={r_def.returncode}: {r_def.stderr.strip()}")
+            except Exception as ex:
+                errors.append(f"yt-dlp excepcion: {ex}")
+
+        ffdir = config_manager.get_ffmpeg_dir()
+        print("SMOKE: ffmpeg_dir=", ffdir, flush=True)
+        if not ffdir:
+            errors.append("ffmpeg no encontrado")
+        else:
+            try:
+                ffexe = os.path.join(ffdir, config_manager.get_exe_name('ffmpeg'))
+                r = subprocess.run([ffexe, '-version'], capture_output=True, text=True, timeout=15, env=clean_env)
+                print("SMOKE: ffmpeg -version rc=", r.returncode, "first_line=", (r.stdout.splitlines() or [''])[0], flush=True)
+                if r.returncode != 0:
+                    errors.append(f"ffmpeg fallo rc={r.returncode}")
+            except Exception as ex:
+                errors.append(f"ffmpeg excepcion: {ex}")
 
         self._smoke_errors = errors
         try:

@@ -19,7 +19,7 @@ from update_transaction import UPDATE_SCRIPT
 import wx
 import accessibility
 
-APP_VERSION = "1.6.9"
+APP_VERSION = "1.6.10"
 APP_NAME = "Descargador de YouTube"
 CHECK_UPDATE_URL = "https://raw.githubusercontent.com/joseonce/youtube-downloader/main/version.json"
 FALLBACK_UPDATE_URL = "https://buscaapps.com/youtube/version.json"
@@ -142,9 +142,11 @@ def _launch_macos_updater(zip_path, work):
     with open(script_path, "w", encoding="utf-8", newline="\n") as stream:
         stream.write("\n".join(sh_lines) + "\n")
     os.chmod(script_path, 0o755)
+    from config_manager import get_clean_subprocess_env
     subprocess.Popen(
         ["/bin/sh", script_path],
         cwd=tempfile.gettempdir(),
+        env=get_clean_subprocess_env(),
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True, close_fds=True,
     )

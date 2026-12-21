@@ -15,6 +15,7 @@ from config_manager import (
     get_bin_dir,
     get_external_ytdlp_exe,
     get_ffmpeg_dir,
+    get_clean_subprocess_env,
 )
 
 _yt_dlp = None
@@ -50,6 +51,7 @@ def get_current_version():
                 capture_output=True,
                 text=True,
                 timeout=5,
+                env=get_clean_subprocess_env(),
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
             )
             if res.returncode == 0 and res.stdout.strip():
@@ -435,6 +437,7 @@ def obtener_url_streaming(url_o_id, solo_audio=False, metodo_override=None, forz
                         encoding='utf-8',
                         errors='replace',
                         timeout=30,
+                        env=get_clean_subprocess_env(),
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
                     )
                     if res.returncode == 0 and res.stdout.strip():
@@ -473,6 +476,7 @@ def obtener_url_streaming(url_o_id, solo_audio=False, metodo_override=None, forz
                         encoding='utf-8',
                         errors='replace',
                         timeout=35,
+                        env=get_clean_subprocess_env(),
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
                     )
                     if res_json.returncode == 0 and res_json.stdout.strip():

@@ -169,3 +169,32 @@ def test_macos_bundled_ytdlp_extraction_and_update_target():
                 target = streaming.get_ytdlp_download_target()
                 assert '.app/Contents/' not in target.replace('\\', '/')
                 assert target == expected_user_bin
+
+
+def test_clean_subprocess_env_strips_pyinstaller_and_dyld():
+    import config_manager
+
+    fake_env = {
+        'PATH': '/usr/bin:/bin',
+        '_PYI_APPLICATION_HOME_DIR': '/tmp/foo',
+        '_PYI_ARCHIVE_FILE': '/tmp/bar',
+        '_MEIPASS2': '/tmp/_MEI123',
+        'PYTHONHOME': '/Applications/YouTubeDownloader.app/Contents/Frameworks',
+        'PYTHONPATH': '/Applications/YouTubeDownloader.app/Contents/Frameworks',
+        'DYLD_LIBRARY_PATH': '/Applications/YouTubeDownloader.app/Contents/Frameworks:/opt/custom/lib',
+        'DYLD_FALLBACK_LIBRARY_PATH': '/Applications/YouTubeDownloader.app/Contents/Frameworks',
+    }
+    with patch.object(config_manager, 'IS_MACOS', True), \
+         patch.object(sys, 'platform', 'darwin'), \
+         patch.object(sys, 'frozen', True, create=True), \
+         patch.object(sys, 'executable', '/Applications/YouTubeDownloader.app/Contents/MacOS/YouTubeDownloader'), \
+         patch.dict(os.environ, fake_env, clear=True):
+        clean = config_manager.get_clean_subprocess_env()
+        assert '_PYI_APPLICATION_HOME_DIR' not in clean
+        assert '_PYI_ARCHIVE_FILE' not in clean
+        assert '_MEIPASS2' not in clean
+        assert 'PYTHONHOME' not in clean
+        assert 'PYTHONPATH' not in clean
+        assert clean.get('DYLD_LIBRARY_PATH') == '/opt/custom/lib'
+        assert 'DYLD_FALLBACK_LIBRARY_PATH' not in clean
+        assert clean['PATH'] == '/usr/bin:/bin'

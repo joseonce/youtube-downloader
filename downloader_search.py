@@ -30,6 +30,8 @@ from config_manager import (
 
     get_external_ytdlp_exe,
 
+    get_clean_subprocess_env,
+
     cargar_configuracion,
 
     get_ytdlp_extractor_args,
@@ -453,6 +455,8 @@ class YouTubeSearchMixin:
 
                         timeout=35,
 
+                        env=get_clean_subprocess_env(),
+
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
                     )
@@ -691,6 +695,8 @@ class YouTubeSearchMixin:
                         errors='replace',
 
                         timeout=35,
+
+                        env=get_clean_subprocess_env(),
 
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
@@ -1681,6 +1687,8 @@ class YouTubeSearchMixin:
 
                         timeout=45,
 
+                        env=get_clean_subprocess_env(),
+
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
                     )
@@ -1870,6 +1878,7 @@ class YouTubeSearchMixin:
                         encoding='utf-8',
                         errors='replace',
                         timeout=30,
+                        env=get_clean_subprocess_env(),
                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
                     )
                     if res.returncode == 0 and res.stdout.strip():

@@ -146,15 +146,27 @@ def init_mpv_env():
                         pass
                 os.environ['PATH'] = p + os.pathsep + os.environ.get('PATH', '')
             elif sys.platform == 'darwin':
-                for env_k in ('DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH'):
-                    cur = os.environ.get(env_k, '')
-                    if p not in cur.split(os.pathsep):
-                        os.environ[env_k] = f"{p}{os.pathsep}{cur}" if cur else p
+                # Cargar libmpv sin contaminar DYLD_LIBRARY_PATH global (evita conflicto libpython3 con yt-dlp)
+                loaded = False
                 try:
                     import ctypes
                     ctypes.CDLL(found_lib)
+                    loaded = True
                 except Exception:
-                    pass
+                    loaded = False
+                if not loaded:
+                    prev_fb = os.environ.get('DYLD_FALLBACK_LIBRARY_PATH')
+                    os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = f"{p}{os.pathsep}{prev_fb}" if prev_fb else p
+                    try:
+                        import ctypes
+                        ctypes.CDLL(found_lib)
+                    except Exception:
+                        pass
+                    finally:
+                        if prev_fb is None:
+                            os.environ.pop('DYLD_FALLBACK_LIBRARY_PATH', None)
+                        else:
+                            os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = prev_fb
             break
 
     _mpv_initialized = True
@@ -166,28 +178,41 @@ def get_mpv_module():
     if _mpv_module is not None:
         return _mpv_module
     init_mpv_env()
+    prev_fb = os.environ.get('DYLD_FALLBACK_LIBRARY_PATH') if sys.platform == 'darwin' else None
+    temp_dir = os.path.dirname(_resolved_mpv_lib) if (sys.platform == 'darwin' and _resolved_mpv_lib) else None
+    if temp_dir:
+        cur = os.environ.get('DYLD_FALLBACK_LIBRARY_PATH', '')
+        if temp_dir not in cur.split(os.pathsep):
+            os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = f"{temp_dir}{os.pathsep}{cur}" if cur else temp_dir
     try:
-        import mpv as _m
-        _mpv_module = _m
-    except Exception:
-        if _resolved_mpv_lib and os.path.isfile(_resolved_mpv_lib):
-            import ctypes.util
-            orig_find = ctypes.util.find_library
-            def _patched_find(name, _orig=orig_find, _path=_resolved_mpv_lib):
-                res = _orig(name)
-                if not res and name in ('mpv', 'libmpv', 'mpv-2', 'mpv-1'):
-                    return _path
-                return res
-            ctypes.util.find_library = _patched_find
-            try:
-                import mpv as _m
-                _mpv_module = _m
-            except Exception:
+        try:
+            import mpv as _m
+            _mpv_module = _m
+        except Exception:
+            if _resolved_mpv_lib and os.path.isfile(_resolved_mpv_lib):
+                import ctypes.util
+                orig_find = ctypes.util.find_library
+                def _patched_find(name, _orig=orig_find, _path=_resolved_mpv_lib):
+                    res = _orig(name)
+                    if not res and name in ('mpv', 'libmpv', 'mpv-2', 'mpv-1'):
+                        return _path
+                    return res
+                ctypes.util.find_library = _patched_find
+                try:
+                    import mpv as _m
+                    _mpv_module = _m
+                except Exception:
+                    _mpv_module = None
+                finally:
+                    ctypes.util.find_library = orig_find
+            else:
                 _mpv_module = None
-            finally:
-                ctypes.util.find_library = orig_find
-        else:
-            _mpv_module = None
+    finally:
+        if temp_dir:
+            if prev_fb is None:
+                os.environ.pop('DYLD_FALLBACK_LIBRARY_PATH', None)
+            else:
+                os.environ['DYLD_FALLBACK_LIBRARY_PATH'] = prev_fb
     return _mpv_module
 
 

@@ -372,6 +372,48 @@ def _ensure_bundled_ytdlp_extracted():
         return None
 
 
+def get_clean_subprocess_env():
+    """Retorna copia de os.environ libre de variables PyInstaller/Python y DYLD de la app congelada."""
+    env = os.environ.copy()
+    for key in list(env.keys()):
+        if key.startswith('_PYI_') or key in (
+            '_MEIPASS2', 'PYTHONHOME', 'PYTHONPATH',
+            'PYTHONEXECUTABLE', 'PYTHONNOUSERSITE', 'PYTHONSTARTUP', '__PYVENV_LAUNCHER__',
+        ):
+            env.pop(key, None)
+
+    if IS_MACOS:
+        mac_sep = ':'
+        bundle_roots = [os.path.normpath(r).replace('\\', '/') for r in _get_bundle_resources_dirs() if r]
+        meipass = getattr(sys, '_MEIPASS', None)
+        if meipass:
+            bundle_roots.append(os.path.normpath(meipass).replace('\\', '/'))
+        for var in ('DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH', 'DYLD_FRAMEWORK_PATH', 'LD_LIBRARY_PATH'):
+            val = env.get(var)
+            if not val:
+                continue
+            kept = []
+            for entry in val.split(mac_sep):
+                if not entry:
+                    continue
+                norm_e = entry.replace('\\', '/').rstrip('/')
+                is_bundle_dir = (
+                    '.app/Contents/' in norm_e or
+                    norm_e.endswith('.app/Contents') or
+                    'resources/mpv' in norm_e or
+                    any(norm_e == r.rstrip('/') or norm_e.startswith(r.rstrip('/') + '/') for r in bundle_roots)
+                )
+                if not is_bundle_dir:
+                    kept.append(entry)
+            if kept:
+                env[var] = mac_sep.join(kept)
+            else:
+                env.pop(var, None)
+        if env.get('DYLD_INSERT_LIBRARIES'):
+            env.pop('DYLD_INSERT_LIBRARIES', None)
+    return env
+
+
 def get_external_ytdlp_exe():
     """Retorna la ruta al binario yt-dlp buscando en bin/, paquete, datos de usuario y PATH."""
     if IS_MACOS:

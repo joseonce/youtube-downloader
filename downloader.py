@@ -24,6 +24,7 @@ from config_manager import (
     get_app_data_dir,
     get_external_ytdlp_exe,
     get_ffmpeg_dir,
+    get_clean_subprocess_env,
     abrir_manual_usuario,
     abrir_atajos_teclado,
     cargar_configuracion,
@@ -199,6 +200,7 @@ class YouTubeDownloader(YouTubeSearchMixin):
                             encoding='utf-8',
                             errors='replace',
                             bufsize=1,
+                            env=get_clean_subprocess_env(),
                             creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
                         )
                         self._active_process = proc
@@ -741,7 +743,7 @@ class YouTubeDownloader(YouTubeSearchMixin):
                 ext_arg = get_ytdlp_extractor_args()
                 if ext_arg:
                     cmd += ["--extractor-args", ext_arg]
-                res = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=20)
+                res = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=20, env=get_clean_subprocess_env())
                 if res.returncode == 0 and res.stdout.strip():
                     info = json.loads(res.stdout)
             except Exception:

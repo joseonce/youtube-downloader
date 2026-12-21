@@ -110,7 +110,7 @@ if sys.platform.startswith('win'):
 pyz = PYZ(a.pure)
 
 if sys.platform == 'darwin':
-    app_version = '1.6.9'
+    app_version = '1.6.10'
     try:
         with open('version.json', 'r', encoding='utf-8') as vf:
             app_version = json.load(vf).get('version', app_version)

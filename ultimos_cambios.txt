@@ -1,4 +1,20 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.10)
+Fecha: 21 de Diciembre de 2026
+========================================================================
+
+CORRECCIONES Y MEJORAS EN LA VERSIÓN 1.6.10:
+
+1. Solución Crítica para Descargas en macOS (Apple Silicon M1/M2/M3 e Intel):
+   - Corregido el error de código 255 ('Failed to allocate PyConfig structure!
+     Unsupported python version?') al descargar o consultar vídeos en Mac.
+   - Evitada la contaminación de DYLD_LIBRARY_PATH al cargar libmpv y
+     aislado el entorno de subprocesos (variables _PYI_*, PYTHONHOME,
+     PYTHONPATH y DYLD_*) al invocar yt-dlp_macos.
+   - Verificación automatizada en GitHub Actions tras inicializar libmpv
+     en ambas arquitecturas (arm64 y x86_64).
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.9)
 Fecha: 18 de Diciembre de 2026
 ========================================================================

@@ -4,6 +4,17 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.10] - 2026-12-21
+
+### Corregido
+- **Error de descarga en macOS (M1/M2/M3 `arm64` e Intel `x86_64`)**:
+  - Resuelto el fallo `Failed to allocate PyConfig structure! Unsupported python version?` (código `255`) al iniciar descargas o consultas con `yt-dlp_macos`.
+  - Causa raíz: `ui_mpv.init_mpv_env()` dejaba `DYLD_LIBRARY_PATH` y `DYLD_FALLBACK_LIBRARY_PATH` apuntando a `Contents/Frameworks` (donde reside `libpython3.12.dylib` de la app), provocando que el binario `--onefile` de `yt-dlp_macos` (compilado con otra versión de Python) cargase el `libpython` del `.app`.
+  - Ahora `ui_mpv` carga `libmpv` sin contaminar globalmente `DYLD_LIBRARY_PATH`, y todas las llamadas de subproceso usan `config_manager.get_clean_subprocess_env()`, eliminando variables de PyInstaller (`_PYI_*`, `_MEIPASS2`, `PYTHONHOME`, `PYTHONPATH`) y rutas `DYLD_*` del bundle.
+  - Ampliado `--smoke-test` en GitHub Actions para inicializar `libmpv` primero y verificar después `yt-dlp --version`, `ffmpeg -version` y entorno limpio en ambas arquitecturas.
+
+---
+
 ## [1.6.9] - 2026-12-18
 
 ### Añadido y Mejorado

@@ -1,12 +1,15 @@
 {
-  "version": "1.6.9",
+  "version": "1.6.10",
   "name": "Descargador de YouTube",
-  "date": "2026-12-18",
+  "date": "2026-12-21",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
   "fallback_url": "https://buscaapps.com/youtube/YouTubeDownloader.zip",
   "mac_arm64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-arm64.zip",
   "mac_x86_64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-x86_64.zip",
   "changelog": [
+    "v1.6.10: Corrección crítica en macOS (Apple Silicon arm64 M1/M2/M3 e Intel x86_64) que impedía ejecutar descargas con error 'Failed to allocate PyConfig structure! Unsupported python version?'.",
+    "v1.6.10: Aislamiento completo de variables de entorno PyInstaller (_PYI_*, PYTHONHOME, PYTHONPATH) y rutas DYLD al invocar yt-dlp y libmpv para evitar conflictos de libpython entre el paquete .app y yt-dlp_macos.",
+    "v1.6.10: Empaquetado intacto de yt-dlp_macos y validación automática --smoke-test en GitHub Actions tras inicializar libmpv en ambas arquitecturas de macOS.",
     "v1.6.9: Soporte multiplataforma completo para Windows y macOS (Apple Silicon arm64 e Intel x86_64) compilado automáticamente en GitHub Actions.",
     "v1.6.9: Separación de estructura de carpetas y datos por sistema operativo y arquitectura (Application Support y Homebrew en macOS, portable en Windows) sin conflictos.",
     "v1.6.9: Búsqueda directa de enlaces de canal (@usuario) o listas devolviendo el contenedor único para poder guardarlo directamente en Favoritos.",
