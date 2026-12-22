@@ -1,4 +1,26 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.11)
+Fecha: 22 de Diciembre de 2026
+========================================================================
+
+CORRECCIONES Y MEJORAS EN LA VERSIÓN 1.6.11:
+
+1. Corrección de "Siguientes resultados" en macOS:
+   - Corregido el diseño y recálculo de la barra superior para que el botón
+     "Siguientes resultados" siempre permanezca visible y accesible en Mac.
+   - Soporte fiable de atajos en macOS para cargar más resultados:
+     Option+S, Cmd+Shift+N y F3, además de repintado y desplazamiento
+     correcto de la lista al añadir resultados y certificados SSL (certifi)
+     para las consultas Innertube.
+
+2. Conteo Real de Resultados y Rango Mostrado (Windows y macOS):
+   - Al realizar una búsqueda o mostrar los vídeos de un canal o lista de
+     reproducción, la aplicación ahora anuncia y muestra el total real
+     encontrado junto al rango visible: "Encontrados X resultados,
+     mostrando del 1 al 25" (y del 1 al 50, etc. al paginar), en lugar de
+     indicar solo la cantidad configurada por página.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.10)
 Fecha: 21 de Diciembre de 2026
 ========================================================================

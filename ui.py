@@ -113,10 +113,20 @@ class MainFrame(
     wx.Frame
 ):
     def __init__(self):
+        init_w, init_h = 1120, 720
+        try:
+            disp_rect = wx.Display(0).GetClientArea()
+            if disp_rect.Width > 0:
+                init_w = min(init_w, max(920, disp_rect.Width - 40))
+            if disp_rect.Height > 0:
+                init_h = min(init_h, max(640, disp_rect.Height - 40))
+        except Exception:
+            pass
+
         super().__init__(
             parent=None,
             title="Descargador de YouTube",
-            size=(920, 720),
+            size=(init_w, init_h),
             style=wx.DEFAULT_FRAME_STYLE
         )
 
@@ -157,6 +167,8 @@ class MainFrame(
         self.last_search_kind = 'search'
         self.last_target_url = ""
         self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
         self.is_searching = False
         self.is_showing_favorites = False
         self.is_showing_fav_lists = False
@@ -192,6 +204,7 @@ class MainFrame(
 
     def _init_ui(self):
         panel = wx.Panel(self)
+        self.panel = panel
         main_sizer = wx.BoxSizer(wx.VERTICAL)
 
         # ---------------- 1. SECCIÓN DE BÚSQUEDA ----------------
@@ -202,6 +215,7 @@ class MainFrame(
         sizer_search.Add(lbl_search, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL, 6)
 
         self.txt_busqueda = wx.TextCtrl(box_search, style=wx.TE_PROCESS_ENTER)
+        self.txt_busqueda.SetMinSize((160, -1))
         self.txt_busqueda.SetHint("Escribe palabras clave o pega un enlace de vídeo, canal o playlist...")
         self.txt_busqueda.Bind(wx.EVT_TEXT_ENTER, self.on_busqueda_enter)
         self.txt_busqueda.Bind(wx.EVT_CONTEXT_MENU, self.on_busqueda_context_menu)
@@ -224,7 +238,10 @@ class MainFrame(
         sizer_search.Add(self.btn_buscar, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL, 6)
 
         self.btn_siguientes = wx.Button(box_search, label="&Siguientes resultados")
-        self.btn_siguientes.SetToolTip("Carga los siguientes resultados para la búsqueda actual (Alt+S o Ctrl+Shift+N)")
+        if sys.platform == 'darwin':
+            self.btn_siguientes.SetToolTip("Carga los siguientes resultados para la búsqueda actual (Option+S o Cmd+Shift+N)")
+        else:
+            self.btn_siguientes.SetToolTip("Carga los siguientes resultados para la búsqueda actual (Alt+S, F3 o Ctrl+Shift+N)")
         self.btn_siguientes.Enable(False)
         self.btn_siguientes.Bind(wx.EVT_BUTTON, self.on_btn_siguientes)
         sizer_search.Add(self.btn_siguientes, 0, wx.ALIGN_CENTER_VERTICAL | wx.ALL, 6)

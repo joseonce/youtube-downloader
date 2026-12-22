@@ -17,6 +17,29 @@ from downloader import YouTubeDownloader
 
 
 class MainSearchMixin:
+    @staticmethod
+    def _formatear_cantidad(n):
+        """Formatea un entero con separador de miles español (ej. 10.912.707)."""
+        try:
+            return f"{int(n):,}".replace(",", ".")
+        except Exception:
+            return str(n)
+
+    @staticmethod
+    def _atajo_siguientes_texto():
+        """Texto descriptivo del atajo de 'Siguientes resultados' adaptado al sistema operativo."""
+        return "Option+S o Cmd+Shift+N" if sys.platform == 'darwin' else "Alt+S"
+
+    def _asegurar_visible_fila(self, row_idx):
+        """Asegura el desplazamiento y repintado de una fila (útil en wxOSX/Cocoa)."""
+        try:
+            if hasattr(self, 'lista_resultados') and self.lista_resultados and 0 <= row_idx < self.lista_resultados.GetItemCount():
+                self.lista_resultados.EnsureVisible(row_idx)
+                self.lista_resultados.Refresh()
+                self.lista_resultados.Update()
+        except Exception:
+            pass
+
     def set_modo_boton_buscar(self, modo: str):
         """Cambia el modo y la etiqueta del botón de búsqueda ('buscar' o 'limpiar')."""
         self.modo_boton_buscar = modo
@@ -30,9 +53,18 @@ class MainSearchMixin:
             self.btn_buscar.SetLabel("&Buscar")
             self.btn_buscar.SetToolTip("Busca vídeos, canales o listas de reproducción según los términos introducidos (Alt+B)")
         try:
-            parent = self.btn_buscar.GetParent()
-            if parent:
-                parent.Layout()
+            if hasattr(self.btn_buscar, 'InvalidateBestSize'):
+                self.btn_buscar.InvalidateBestSize()
+            if hasattr(self, 'panel') and self.panel:
+                self.panel.Layout()
+            else:
+                parent = self.btn_buscar.GetParent()
+                if parent:
+                    grandparent = parent.GetParent()
+                    if grandparent:
+                        grandparent.Layout()
+                    parent.Layout()
+            self.Layout()
         except Exception:
             pass
 
@@ -139,6 +171,8 @@ class MainSearchMixin:
         self.current_playlist_title = ""
         self.current_channel_title = ""
         self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
         self.col_activa_resultados = 0
 
         self.btn_siguientes.Enable(False)
@@ -182,6 +216,8 @@ class MainSearchMixin:
             'last_search_kind': getattr(self, 'last_search_kind', ''),
             'last_target_url': getattr(self, 'last_target_url', ''),
             'next_start_index': getattr(self, 'next_start_index', 1),
+            'last_total_results': getattr(self, 'last_total_results', None),
+            'last_has_more_results': getattr(self, 'last_has_more_results', None),
             'lbl_results_info': self.lbl_results_info.GetLabel() if hasattr(self, 'lbl_results_info') else "",
             'lbl_progreso_detalle': self.lbl_progreso_detalle.GetLabel() if hasattr(self, 'lbl_progreso_detalle') else "",
             'selected_index': idx_sel if idx_sel >= 0 else 0,
@@ -231,6 +267,8 @@ class MainSearchMixin:
         self.last_search_kind = estado.get('last_search_kind', '')
         self.last_target_url = estado.get('last_target_url', '')
         self.next_start_index = estado.get('next_start_index', 1)
+        self.last_total_results = estado.get('last_total_results', None)
+        self.last_has_more_results = estado.get('last_has_more_results', None)
         self.col_activa_resultados = 0
 
         if self.is_showing_fav_lists:
@@ -413,6 +451,8 @@ class MainSearchMixin:
         self.last_search_kind = 'search'
         self.last_target_url = ""
         self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
 
         self.btn_buscar.Enable(False)
         self.btn_siguientes.Enable(False)
@@ -431,7 +471,9 @@ class MainSearchMixin:
         def _worker():
             try:
                 resultados = self.downloader.buscar(query, max_results=max_results, engine=engine, search_type=search_type, start_index=1)
-                wx.CallAfter(self._on_search_completed, resultados, query, False)
+                total_res = getattr(self.downloader, 'last_total_results', None)
+                has_more = getattr(self.downloader, 'last_has_more_results', None)
+                wx.CallAfter(self._on_search_completed, resultados, query, False, total_res, has_more)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
@@ -450,6 +492,8 @@ class MainSearchMixin:
         self.current_channel_title = channel_title or ""
         self.current_playlist_title = ""
         self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
 
         self.btn_buscar.Enable(False)
         self.btn_siguientes.Enable(False)
@@ -481,7 +525,9 @@ class MainSearchMixin:
                     for r in resultados:
                         if r.get('channel') in ('Desconocido', '', None):
                             r['channel'] = self.current_channel_title
-                wx.CallAfter(self._on_search_completed, resultados, f"Vídeos del canal {ch_nombre}", False)
+                total_res = getattr(self.downloader, 'last_total_results', None)
+                has_more = getattr(self.downloader, 'last_has_more_results', None)
+                wx.CallAfter(self._on_search_completed, resultados, f"Vídeos del canal {ch_nombre}", False, total_res, has_more)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
@@ -500,6 +546,8 @@ class MainSearchMixin:
         self.current_channel_title = channel_title or ""
         self.current_playlist_title = ""
         self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
 
         self.btn_buscar.Enable(False)
         self.btn_siguientes.Enable(False)
@@ -520,7 +568,9 @@ class MainSearchMixin:
                 if not self.current_channel_title and detected:
                     self.current_channel_title = detected
                 ch_nombre = self.current_channel_title or channel_url
-                wx.CallAfter(self._on_search_completed, resultados, f"Listas de reproducción del canal {ch_nombre}", False)
+                total_res = getattr(self.downloader, 'last_total_results', None)
+                has_more = getattr(self.downloader, 'last_has_more_results', None)
+                wx.CallAfter(self._on_search_completed, resultados, f"Listas de reproducción del canal {ch_nombre}", False, total_res, has_more)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
@@ -538,6 +588,8 @@ class MainSearchMixin:
         self.last_target_url = playlist_url
         self.current_playlist_title = playlist_title or ""
         self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
 
         self.btn_buscar.Enable(False)
         self.btn_siguientes.Enable(False)
@@ -558,7 +610,9 @@ class MainSearchMixin:
                 if not self.current_playlist_title and detected:
                     self.current_playlist_title = detected
                 pl_nombre = self.current_playlist_title or "la lista"
-                wx.CallAfter(self._on_search_completed, resultados, f"Vídeos de la lista {pl_nombre}", False)
+                total_res = getattr(self.downloader, 'last_total_results', None)
+                has_more = getattr(self.downloader, 'last_has_more_results', None)
+                wx.CallAfter(self._on_search_completed, resultados, f"Vídeos de la lista {pl_nombre}", False, total_res, has_more)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
@@ -578,6 +632,8 @@ class MainSearchMixin:
         self.last_target_url = album_id_or_name
         self.current_playlist_title = album_title or "Álbum"
         self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
         self.last_search_type = 'music'
 
         if hasattr(self, 'choice_tipo_busqueda'):
@@ -613,7 +669,9 @@ class MainSearchMixin:
                 if not self.current_playlist_title and detected:
                     self.current_playlist_title = detected
                 album_nombre = self.current_playlist_title or album_title or "el álbum"
-                wx.CallAfter(self._on_search_completed, resultados, f"Canciones de {album_nombre}", False)
+                total_res = getattr(self.downloader, 'last_total_results', None)
+                has_more = getattr(self.downloader, 'last_has_more_results', None)
+                wx.CallAfter(self._on_search_completed, resultados, f"Canciones de {album_nombre}", False, total_res, has_more)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
@@ -664,25 +722,31 @@ class MainSearchMixin:
                                 r['channel'] = self.current_channel_title
                 elif kind == 'canal_playlists':
                     resultados = self.downloader.buscar_canal_playlists(target_url, max_results=max_results, start_index=start_index)
-                    query_desc = f"Listas de reproducción del canal {target_url}"
+                    ch_nombre = self.current_channel_title or target_url
+                    query_desc = f"Listas de reproducción del canal {ch_nombre}"
                 elif kind == 'playlist_videos':
                     resultados = self.downloader.buscar_playlist_videos(target_url, max_results=max_results, start_index=start_index)
-                    query_desc = "Vídeos de la lista"
+                    pl_nombre = self.current_playlist_title or "la lista"
+                    query_desc = f"Vídeos de la lista {pl_nombre}"
                 else:
                     resultados = self.downloader.buscar(query, max_results=max_results, engine=engine, search_type=search_type, start_index=start_index)
                     query_desc = query
 
-                wx.CallAfter(self._on_search_completed, resultados, query_desc, True)
+                total_res = getattr(self.downloader, 'last_total_results', None)
+                has_more = getattr(self.downloader, 'last_has_more_results', None)
+                wx.CallAfter(self._on_search_completed, resultados, query_desc, True, total_res, has_more)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_search_completed(self, resultados, query_desc, append=False):
+    def _on_search_completed(self, resultados, query_desc, append=False, total_resultados=None, has_more_results=None):
         sound_manager.stop_waiting_sound()
         self.is_searching = False
         self.btn_buscar.Enable(True)
         self.txt_busqueda.Enable(True)
+        atajo_sig = self._atajo_siguientes_texto()
+        max_results = int(self.config.get('max_results', 25))
 
         if append:
             if not resultados:
@@ -691,7 +755,7 @@ class MainSearchMixin:
                     self.item_siguientes.Enable(False)
                 msg = f"No hay más resultados para '{query_desc}'."
                 self.set_status(msg, field=0, announce=True)
-                self.lbl_progreso_detalle.SetLabel(f"Fin de los resultados. Mostrando {len(self.resultados)} en total.")
+                self.lbl_progreso_detalle.SetLabel(f"Fin de los resultados. Mostrando del 1 al {len(self.resultados)}.")
                 return
 
             existing_ids = {r.get('id') for r in self.resultados if r.get('id')}
@@ -707,12 +771,13 @@ class MainSearchMixin:
                     self.item_siguientes.Enable(False)
                 msg = "No se encontraron resultados adicionales nuevos."
                 self.set_status(msg, field=0, announce=True)
-                self.lbl_progreso_detalle.SetLabel(f"Fin de resultados. Mostrando {len(self.resultados)} en total.")
+                self.lbl_progreso_detalle.SetLabel(f"Fin de resultados. Mostrando del 1 al {len(self.resultados)}.")
                 return
 
             prev_count = len(self.resultados)
             es_musica = False
-            col1_header = self.lista_resultados.GetColumn(1).GetText() if self.lista_resultados.GetColumnCount() > 1 else ""
+            col1_obj = self.lista_resultados.GetColumn(1) if self.lista_resultados.GetColumnCount() > 1 else None
+            col1_header = col1_obj.GetText() if col1_obj else ""
             if col1_header == "Artista":
                 es_musica = True
             elif hasattr(self, 'choice_tipo_busqueda') and self.choice_tipo_busqueda.IsEnabled() and self.choice_tipo_busqueda.GetSelection() == 3:
@@ -732,19 +797,54 @@ class MainSearchMixin:
 
             self.next_start_index += len(resultados)
             total_count = len(self.resultados)
-            self.btn_siguientes.Enable(True)
-            if hasattr(self, 'item_siguientes'):
-                self.item_siguientes.Enable(True)
 
+            if total_resultados is not None:
+                self.last_total_results = max(int(total_resultados), total_count)
+            elif getattr(self, 'last_total_results', None) is not None:
+                self.last_total_results = max(int(self.last_total_results), total_count)
+            if has_more_results is not None:
+                self.last_has_more_results = bool(has_more_results)
+
+            if getattr(self, 'last_total_results', None) is not None:
+                puede_paginar = (total_count < self.last_total_results)
+            elif has_more_results is not None:
+                puede_paginar = bool(has_more_results)
+            else:
+                puede_paginar = (len(resultados) >= max_results)
+
+            self.btn_siguientes.Enable(puede_paginar)
+            if hasattr(self, 'item_siguientes'):
+                self.item_siguientes.Enable(puede_paginar)
+
+            prev_sel = self.lista_resultados.GetFirstSelected()
+            if prev_sel != -1 and prev_sel != prev_count:
+                self.lista_resultados.Select(prev_sel, 0)
             self.lista_resultados.Select(prev_count)
             self.lista_resultados.Focus(prev_count)
             self.lista_resultados.EnsureVisible(prev_count)
+            self.lista_resultados.Refresh()
+            self.lista_resultados.Update()
             self.lista_resultados.SetFocus()
+            wx.CallAfter(self._asegurar_visible_fila, prev_count)
 
-            status_msg = f"Cargados {len(nuevos)} resultados más. Mostrando {total_count} en total."
+            if getattr(self, 'last_total_results', None) is not None:
+                total_str = self._formatear_cantidad(self.last_total_results)
+                status_msg = f"Cargados {len(nuevos)} resultados más. Encontrados {total_str} resultados, mostrando del 1 al {total_count}."
+                self.lbl_results_info.SetLabel(f"&Lista de resultados (encontrados {total_str}, mostrando del 1 al {total_count}):")
+                if puede_paginar:
+                    self.lbl_progreso_detalle.SetLabel(f"Encontrados {total_str} resultados, mostrando del 1 al {total_count}. Usa Espacio para marcar vídeos o {atajo_sig} para siguientes.")
+                else:
+                    self.lbl_progreso_detalle.SetLabel(f"Fin de los resultados. Encontrados {total_str} resultados, mostrando del 1 al {total_count}.")
+            else:
+                status_msg = f"Cargados {len(nuevos)} resultados más. Mostrando del 1 al {total_count}."
+                if puede_paginar:
+                    self.lbl_results_info.SetLabel(f"&Lista de resultados (mostrando del 1 al {total_count}, hay más disponibles):")
+                    self.lbl_progreso_detalle.SetLabel(f"Mostrando del 1 al {total_count} resultados. Usa Espacio para marcar vídeos o {atajo_sig} para siguientes.")
+                else:
+                    self.lbl_results_info.SetLabel(f"&Lista de resultados (mostrando del 1 al {total_count}):")
+                    self.lbl_progreso_detalle.SetLabel(f"Fin de los resultados. Mostrando del 1 al {total_count}.")
+
             self.set_status(status_msg, field=0, announce=True)
-            self.lbl_results_info.SetLabel(f"&Lista de resultados ({total_count} encontrados):")
-            self.lbl_progreso_detalle.SetLabel(f"Mostrando {total_count} resultados. Usa Espacio para marcar vídeos o Alt+S para siguientes.")
             self._actualizar_contador_seleccion()
             self.set_modo_boton_buscar('limpiar')
             return
@@ -771,6 +871,8 @@ class MainSearchMixin:
         self.col_activa_resultados = 0
 
         if not resultados:
+            self.last_total_results = 0
+            self.last_has_more_results = False
             self.btn_siguientes.Enable(False)
             if hasattr(self, 'item_siguientes'):
                 self.item_siguientes.Enable(False)
@@ -797,46 +899,111 @@ class MainSearchMixin:
         hay_playlists = any(r.get('is_playlist') for r in resultados)
 
         tipo_query = identificar_tipo_url(self.last_search_query) if self.last_search_query else 'texto'
-        es_video_directo = (tipo_query == 'video')
+        es_contenedor_paginable = getattr(self, 'last_search_kind', '') in ('canal_videos', 'canal_playlists', 'playlist_videos')
+        es_video_directo = (not es_contenedor_paginable) and (tipo_query == 'video')
         es_album = (getattr(self, 'last_search_kind', '') == 'album_canciones')
-        max_results = int(self.config.get('max_results', 25))
-        puede_paginar = not es_video_directo and not es_album and (num >= max_results)
+
+        if total_resultados is not None:
+            self.last_total_results = max(int(total_resultados), num)
+        else:
+            self.last_total_results = None
+        self.last_has_more_results = has_more_results
+
+        if es_video_directo or es_album:
+            puede_paginar = False
+        elif self.last_total_results is not None:
+            puede_paginar = (num < self.last_total_results)
+        elif has_more_results is not None:
+            puede_paginar = bool(has_more_results)
+        else:
+            puede_paginar = (num >= max_results)
+
         self.btn_siguientes.Enable(puede_paginar)
         if hasattr(self, 'item_siguientes'):
             self.item_siguientes.Enable(puede_paginar)
 
+        total_disp = self.last_total_results
+        total_str = self._formatear_cantidad(total_disp) if total_disp is not None else None
 
         if hay_canales:
             if num == 1:
                 status_msg = f"Canal obtenido: {resultados[0].get('title', '')}. Pulsa Enter para ver sus vídeos."
                 detalle_msg = "Canal obtenido. Pulsa Enter o Doble Clic para ver sus vídeos o pulsa Descargar para descargar todos."
+                lbl_info = "&Lista de resultados (1 canal encontrado):"
+            elif total_str is not None:
+                extra_sig = f" o {atajo_sig} para ver más" if puede_paginar else ""
+                status_msg = f"Encontrados {total_str} canales, mostrando del 1 al {num}. Pulsa Enter en uno para ver sus vídeos{extra_sig}."
+                detalle_msg = f"Encontrados {total_str} canales, mostrando del 1 al {num}. Pulsa Enter o Doble Clic en un canal para ver sus vídeos."
+                lbl_info = f"&Lista de resultados (encontrados {total_str}, mostrando del 1 al {num}):"
+            elif puede_paginar:
+                status_msg = f"Mostrando canales del 1 al {num} (hay más disponibles). Pulsa Enter en uno para ver sus vídeos o {atajo_sig} para ver más."
+                detalle_msg = f"Mostrando canales del 1 al {num}. Pulsa Enter o Doble Clic en un canal para ver sus vídeos."
+                lbl_info = f"&Lista de resultados (mostrando del 1 al {num}, hay más disponibles):"
             else:
-                status_msg = f"Cargados {num} canales. Pulsa Enter en uno para ver sus vídeos o Alt+S para ver más."
+                status_msg = f"Encontrados {num} canales, mostrando del 1 al {num}. Pulsa Enter en uno para ver sus vídeos."
                 detalle_msg = "Pulsa Enter o Doble Clic en un canal para ver sus vídeos."
+                lbl_info = f"&Lista de resultados (encontrados {num}, mostrando del 1 al {num}):"
         elif hay_playlists:
             if num == 1:
                 status_msg = f"Lista obtenida: {resultados[0].get('title', '')}. Pulsa Enter para ver sus vídeos."
                 detalle_msg = "Lista obtenida. Pulsa Enter o Doble Clic para ver sus vídeos o pulsa Descargar para descargar todos."
+                lbl_info = "&Lista de resultados (1 lista encontrada):"
+            elif total_str is not None:
+                extra_sig = f" o {atajo_sig} para ver más" if puede_paginar else ""
+                status_msg = f"Encontradas {total_str} listas de reproducción, mostrando del 1 al {num}. Pulsa Enter en una para ver sus vídeos{extra_sig}."
+                detalle_msg = f"Encontradas {total_str} listas, mostrando del 1 al {num}. Pulsa Enter o Doble Clic en una lista para ver sus vídeos."
+                lbl_info = f"&Lista de resultados (encontradas {total_str}, mostrando del 1 al {num}):"
+            elif puede_paginar:
+                status_msg = f"Mostrando listas de reproducción del 1 al {num} (hay más disponibles). Pulsa Enter en una para ver sus vídeos o {atajo_sig} para ver más."
+                detalle_msg = f"Mostrando listas del 1 al {num}. Pulsa Enter o Doble Clic en una lista para ver sus vídeos."
+                lbl_info = f"&Lista de resultados (mostrando del 1 al {num}, hay más disponibles):"
             else:
-                status_msg = f"Cargadas {num} listas de reproducción. Pulsa Enter en una para ver sus vídeos o Alt+S para ver más."
+                status_msg = f"Encontradas {num} listas de reproducción, mostrando del 1 al {num}. Pulsa Enter en una para ver sus vídeos."
                 detalle_msg = "Pulsa Enter o Doble Clic en una lista para ver sus vídeos."
+                lbl_info = f"&Lista de resultados (encontradas {num}, mostrando del 1 al {num}):"
         elif es_album:
             status_msg = f"Álbum cargado: {num} canciones encontradas. Usa Espacio para marcar canciones."
             detalle_msg = f"Mostrando las {num} canciones del álbum. Usa Espacio para marcar o Enter para reproducir."
+            lbl_info = f"&Lista de resultados ({num} canciones encontradas):"
         else:
-            status_msg = f"Búsqueda completada: {num} resultados encontrados. Usa Espacio para marcar vídeos o Alt+S para los siguientes."
-            detalle_msg = "Marca vídeos con Espacio y pulsa Descargar, o pulsa Siguientes resultados (Alt+S)."
+            if total_str is not None:
+                if puede_paginar:
+                    status_msg = f"Encontrados {total_str} resultados, mostrando del 1 al {num}. Usa Espacio para marcar vídeos o {atajo_sig} para los siguientes."
+                    detalle_msg = f"Encontrados {total_str} resultados, mostrando del 1 al {num}. Marca vídeos con Espacio o pulsa Siguientes resultados ({atajo_sig})."
+                elif num == 1:
+                    status_msg = "Encontrado 1 resultado. Usa Espacio para marcar o Enter para reproducir."
+                    detalle_msg = "Mostrando 1 resultado. Pulsa Enter para reproducir o Descargar."
+                else:
+                    status_msg = f"Encontrados {total_str} resultados, mostrando del 1 al {num}. Usa Espacio para marcar vídeos o Enter para reproducir."
+                    detalle_msg = f"Encontrados {total_str} resultados, mostrando del 1 al {num}. Marca vídeos con Espacio y pulsa Descargar."
+                lbl_info = (
+                    "&Lista de resultados (1 encontrado):"
+                    if num == 1 and not puede_paginar
+                    else f"&Lista de resultados (encontrados {total_str}, mostrando del 1 al {num}):"
+                )
+            elif puede_paginar:
+                status_msg = f"Mostrando resultados del 1 al {num} (hay más disponibles). Usa Espacio para marcar vídeos o {atajo_sig} para los siguientes."
+                detalle_msg = f"Mostrando del 1 al {num} (hay más resultados disponibles). Marca vídeos con Espacio o pulsa Siguientes resultados ({atajo_sig})."
+                lbl_info = f"&Lista de resultados (mostrando del 1 al {num}, hay más disponibles):"
+            elif num == 1:
+                status_msg = "Encontrado 1 resultado. Usa Espacio para marcar o Enter para reproducir."
+                detalle_msg = "Mostrando 1 resultado. Pulsa Enter para reproducir o Descargar."
+                lbl_info = "&Lista de resultados (1 encontrado):"
+            else:
+                status_msg = f"Encontrados {num} resultados, mostrando del 1 al {num}. Usa Espacio para marcar vídeos o Enter para reproducir."
+                detalle_msg = f"Encontrados {num} resultados, mostrando del 1 al {num}. Marca vídeos con Espacio y pulsa Descargar."
+                lbl_info = f"&Lista de resultados (encontrados {num}, mostrando del 1 al {num}):"
 
-
-        self.set_status(status_msg, field=0, announce=True)
-        self.lbl_results_info.SetLabel(f"&Lista de resultados ({num} encontrados):")
+        self.lbl_results_info.SetLabel(lbl_info)
         self.lbl_progreso_detalle.SetLabel(detalle_msg)
         self._actualizar_contador_seleccion()
 
         self.lista_resultados.Select(0)
         self.lista_resultados.Focus(0)
+        self.lista_resultados.Refresh()
         self.lista_resultados.SetFocus()
         self.set_modo_boton_buscar('limpiar')
+        self.set_status(status_msg, field=0, announce=True)
 
         # Precargar predictivamente el primer resultado para que si el usuario pulsa Enter sea instantáneo
         if resultados:
@@ -856,7 +1023,13 @@ class MainSearchMixin:
         self.txt_busqueda.Enable(True)
         if self.resultados:
             max_results = int(self.config.get('max_results', 25))
-            puede_paginar = not getattr(self, 'is_showing_favorites', False) and (len(self.resultados) >= max_results)
+            last_total = getattr(self, 'last_total_results', None)
+            if getattr(self, 'is_showing_favorites', False):
+                puede_paginar = False
+            elif last_total is not None:
+                puede_paginar = len(self.resultados) < last_total
+            else:
+                puede_paginar = len(self.resultados) >= max_results
             self.btn_siguientes.Enable(puede_paginar)
             if hasattr(self, 'item_siguientes'):
                 self.item_siguientes.Enable(puede_paginar)

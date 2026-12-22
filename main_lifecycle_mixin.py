@@ -401,7 +401,7 @@ class MainLifecycleMixin:
     def _init_shortcuts(self):
         """Tabla de aceleradores de teclado globales."""
         accel_tbl = wx.AcceleratorTable([
-            (wx.ACCEL_NORMAL, wx.WXK_ESCAPE, 1060),
+            (wx.ACCEL_NORMAL, wx.WXK_ESCAPE, 1090),
             (wx.ACCEL_CTRL, ord('F'), wx.ID_FIND),
             (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord('N'), 1008),
             (wx.ACCEL_NORMAL, wx.WXK_F3, 1008),
@@ -431,7 +431,7 @@ class MainLifecycleMixin:
         ])
         self.SetAcceleratorTable(accel_tbl)
         self.Bind(wx.EVT_MENU, self.anunciar_porcentaje_descarga, id=1070)
-        self.Bind(wx.EVT_MENU, self.retroceder_nivel_o_limpiar, id=1060)
+        self.Bind(wx.EVT_MENU, self.retroceder_nivel_o_limpiar, id=1090)
         self.Bind(wx.EVT_MENU, self.on_btn_siguientes, id=1008)
         self.Bind(wx.EVT_MENU, self.on_previsualizar_video, id=wx.ID_PREVIEW)
         self.Bind(wx.EVT_MENU, self.on_btn_descargar, id=1001)

@@ -12,17 +12,46 @@ import difflib
 
 import json
 
+import logging
+
 import os
 
 import re
 
+import ssl
+
 import subprocess
+
+import threading
 
 import time
 
 import unicodedata
 
 import urllib.parse
+
+import urllib.request
+
+
+
+logger = logging.getLogger(__name__)
+
+
+def _get_ssl_context():
+    """Retorna un contexto SSL compatible con entornos empaquetados (especialmente macOS .app)."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def _urlopen(req, timeout=10):
+    """Abre una petición HTTP(S) usando certificados CA empaquetados si están disponibles."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context())
+    except TypeError:
+        return urllib.request.urlopen(req, timeout=timeout)
 
 
 
@@ -67,6 +96,106 @@ class YouTubeSearchMixin:
     Mixin que contiene la lógica de búsqueda, consulta y extracción de metadatos.
 
     """
+
+    def _extraer_total_desde_info(self, info):
+        """Extrae el total de elementos reportado por yt-dlp (playlist_count, etc.) si está disponible."""
+        if not isinstance(info, dict):
+            return None
+        for key in ('playlist_count', 'n_entries', 'video_count'):
+            val = info.get(key)
+            if val is not None:
+                try:
+                    num = int(val)
+                    if num > 0:
+                        return num
+                except Exception:
+                    pass
+        return None
+
+    def _obtener_total_busqueda_youtube(self, query: str, search_type: str = 'video'):
+        """Consulta el total aproximado de resultados (estimatedResults) en YouTube Innertube."""
+        if not query:
+            return None
+        try:
+            body = {
+                "context": {
+                    "client": {
+                        "clientName": "WEB",
+                        "clientVersion": "2.20241201.00.00",
+                        "hl": "es",
+                        "gl": "ES"
+                    }
+                },
+                "query": query,
+            }
+            if search_type == 'channel':
+                body["params"] = "EgIQAg=="
+            elif search_type == 'playlist':
+                body["params"] = "EgIQAw=="
+
+            req = urllib.request.Request(
+                "https://www.youtube.com/youtubei/v1/search",
+                data=json.dumps(body).encode('utf-8'),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+                }
+            )
+            with _urlopen(req, timeout=4) as resp:
+                data = json.loads(resp.read().decode('utf-8', errors='replace'))
+            est = data.get('estimatedResults')
+            if est is not None:
+                num = int(str(est).replace('.', '').replace(',', '').strip())
+                if num > 0:
+                    return num
+        except Exception:
+            pass
+        return None
+
+    def _obtener_total_videos_canal(self, channel_id: str = '', channel_url: str = ''):
+        """Obtiene el número total de vídeos subidos de un canal mediante su playlist de subidas (UU...)."""
+        cid = (channel_id or '').strip()
+        if not cid.startswith('UC') and channel_url:
+            m = re.search(r'/channel/(UC[\w-]+)', str(channel_url))
+            if m:
+                cid = m.group(1)
+        if not cid.startswith('UC') or len(cid) < 10:
+            return None
+        try:
+            body = {
+                "context": {
+                    "client": {
+                        "clientName": "WEB",
+                        "clientVersion": "2.20241201.00.00",
+                        "hl": "es",
+                        "gl": "ES"
+                    }
+                },
+                "browseId": f"VLUU{cid[2:]}",
+            }
+            req = urllib.request.Request(
+                "https://www.youtube.com/youtubei/v1/browse",
+                data=json.dumps(body).encode('utf-8'),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+                }
+            )
+            with _urlopen(req, timeout=4) as resp:
+                data = json.loads(resp.read().decode('utf-8', errors='replace'))
+            phr = data.get('header', {}).get('playlistHeaderRenderer', {})
+            nvt = phr.get('numVideosText') or {}
+            txt = nvt.get('simpleText') or ''.join(r.get('text', '') for r in (nvt.get('runs') or []))
+            m_num = re.search(r'(\d[\d.,\s]*)', txt or '')
+            if m_num:
+                digits = re.sub(r'[^\d]', '', m_num.group(1))
+                if digits:
+                    num = int(digits)
+                    if num > 0:
+                        return num
+        except Exception:
+            pass
+        return None
 
     def _procesar_entries(self, entries, max_results=50, is_playlist_list=False, is_channel_list=False, query='', start_index=1, parent_channel_url='', parent_channel_name=''):
 
@@ -573,6 +702,10 @@ class YouTubeSearchMixin:
 
         self._cancel_requested = False
 
+        if start_index <= 1:
+            self.last_total_results = None
+            self.last_has_more_results = None
+
         query = query.strip()
 
         if not query:
@@ -585,11 +718,17 @@ class YouTubeSearchMixin:
 
         if tipo_url == 'canal':
 
-            return self.extraer_info_contenedor(query, tipo_contenedor='channel')
+            res_c = self.extraer_info_contenedor(query, tipo_contenedor='channel')
+            self.last_total_results = len(res_c)
+            self.last_has_more_results = False
+            return res_c
 
         elif tipo_url == 'playlist':
 
-            return self.extraer_info_contenedor(query, tipo_contenedor='playlist')
+            res_p = self.extraer_info_contenedor(query, tipo_contenedor='playlist')
+            self.last_total_results = len(res_p)
+            self.last_has_more_results = False
+            return res_p
 
 
 
@@ -607,6 +746,34 @@ class YouTubeSearchMixin:
         end_index = max(start_index, start_index + max_results - 1)
 
 
+
+        # Consultar en paralelo el total aproximado en YouTube (sin añadir latencia)
+        est_holder = [None]
+        est_thread = None
+        is_direct_url = query.startswith('http://') or query.startswith('https://')
+        if start_index <= 1 and not is_direct_url and engine == 'ytsearch' and search_type in ('video', 'channel', 'playlist'):
+            def _fetch_est():
+                est_holder[0] = self._obtener_total_busqueda_youtube(query, search_type=search_type)
+            est_thread = threading.Thread(target=_fetch_est, daemon=True)
+            est_thread.start()
+
+        def _finalizar_busqueda(resultados_proc, info_dict=None):
+            if start_index <= 1:
+                if is_direct_url:
+                    self.last_total_results = len(resultados_proc)
+                    self.last_has_more_results = False
+                else:
+                    info_total = self._extraer_total_desde_info(info_dict)
+                    if info_total is not None:
+                        self.last_total_results = max(info_total, len(resultados_proc))
+                    elif len(resultados_proc) < max_results:
+                        self.last_total_results = len(resultados_proc)
+                        self.last_has_more_results = False
+                    elif est_thread is not None:
+                        est_thread.join(timeout=1.5)
+                        if est_holder[0] is not None and est_holder[0] >= len(resultados_proc):
+                            self.last_total_results = est_holder[0]
+            return resultados_proc
 
         # Determinar el término de consulta final
 
@@ -716,7 +883,7 @@ class YouTubeSearchMixin:
 
                         parent_ch = info.get('uploader_url') or info.get('channel_url') or ''
 
-                        return self._procesar_entries(
+                        resultados_proc = self._procesar_entries(
 
                             entries,
 
@@ -733,6 +900,8 @@ class YouTubeSearchMixin:
                             parent_channel_url=parent_ch
 
                         )
+
+                        return _finalizar_busqueda(resultados_proc, info)
 
                     if res.stderr and res.stderr.strip():
 
@@ -786,7 +955,7 @@ class YouTubeSearchMixin:
 
                 parent_ch = info.get('uploader_url') or info.get('channel_url') or ''
 
-                return self._procesar_entries(
+                resultados_proc = self._procesar_entries(
 
                     entries,
 
@@ -803,6 +972,8 @@ class YouTubeSearchMixin:
                     parent_channel_url=parent_ch
 
                 )
+
+                return _finalizar_busqueda(resultados_proc, info)
 
             except Exception as e:
 
@@ -858,7 +1029,7 @@ class YouTubeSearchMixin:
 
             req = urllib.request.Request(s, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
 
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with _urlopen(req, timeout=6) as resp:
 
                 html = resp.read().decode('utf-8', errors='ignore')
 
@@ -932,8 +1103,17 @@ class YouTubeSearchMixin:
                         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
                     }
                 )
-                with urllib.request.urlopen(req, timeout=10) as resp:
+                with _urlopen(req, timeout=10) as resp:
                     data = json.loads(resp.read().decode('utf-8'))
+
+                est_ym = data.get('estimatedResults')
+                if est_ym is not None:
+                    try:
+                        est_ym_int = int(str(est_ym).replace('.', '').replace(',', '').strip())
+                        if est_ym_int > 0:
+                            self.last_total_results = est_ym_int
+                    except Exception:
+                        pass
 
                 sections = data.get('contents', {}).get('tabbedSearchResultsRenderer', {}).get('tabs', [{}])[0].get('tabRenderer', {}).get('content', {}).get('sectionListRenderer', {}).get('contents', [])
                 items_raw = []
@@ -963,7 +1143,7 @@ class YouTubeSearchMixin:
                             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
                         }
                     )
-                    with urllib.request.urlopen(req_c, timeout=10) as resp_c:
+                    with _urlopen(req_c, timeout=10) as resp_c:
                         data_c = json.loads(resp_c.read().decode('utf-8'))
                     c_shelf = data_c.get('continuationContents', {}).get('musicShelfContinuation', {})
                     new_items = c_shelf.get('contents', [])
@@ -987,6 +1167,9 @@ class YouTubeSearchMixin:
                 'items_raw': items_raw,
                 'continuation_token': continuation_token
             }
+            self.last_has_more_results = bool(continuation_token) or (len(items_raw) > needed)
+            if not continuation_token:
+                self.last_total_results = len(items_raw)
 
             if not items_raw:
                 return []
@@ -1141,7 +1324,7 @@ class YouTubeSearchMixin:
                             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
                         }
                     )
-                    with urllib.request.urlopen(req, timeout=10) as resp:
+                    with _urlopen(req, timeout=10) as resp:
                         data = json.loads(resp.read().decode('utf-8'))
 
                     contents = data.get('contents', {}).get('tabbedSearchResultsRenderer', {}).get('tabs', [{}])[0].get('tabRenderer', {}).get('content', {}).get('sectionListRenderer', {}).get('contents', [])
@@ -1196,7 +1379,7 @@ class YouTubeSearchMixin:
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
                 }
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with _urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode('utf-8'))
 
             nombre_album = album_title or ""
@@ -1327,6 +1510,8 @@ class YouTubeSearchMixin:
                     'selected': False,
                 })
 
+            self.last_total_results = len(resultados)
+            self.last_has_more_results = False
             return resultados
         except Exception as e:
             logger.warning(f"Error al obtener canciones del álbum {browse_id}: {e}")
@@ -1381,7 +1566,7 @@ class YouTubeSearchMixin:
 
             req = urllib.request.Request(api_url, data=json.dumps(body).encode('utf-8'), headers=headers)
 
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with _urlopen(req, timeout=8) as resp:
 
                 text = resp.read().decode('utf-8')
 
@@ -1486,6 +1671,10 @@ class YouTubeSearchMixin:
         """Extrae la lista de vídeos subidos por un canal."""
 
         self._cancel_requested = False
+
+        if start_index <= 1:
+            self.last_total_results = None
+            self.last_has_more_results = None
 
         channel_url = channel_url.strip()
 
@@ -1593,6 +1782,10 @@ class YouTubeSearchMixin:
 
         self._cancel_requested = False
 
+        if start_index <= 1:
+            self.last_total_results = None
+            self.last_has_more_results = None
+
         channel_url = channel_url.strip()
 
         if channel_url.startswith('@'):
@@ -1631,9 +1824,39 @@ class YouTubeSearchMixin:
 
         self._cancel_requested = False
 
+        if start_index <= 1:
+            self.last_total_results = None
+            self.last_has_more_results = None
+
         return self._extraer_flat_url(playlist_url.strip(), max_results=max_results, is_playlist_list=False, query=playlist_url, start_index=start_index)
 
 
+
+    def _actualizar_total_flat_url(self, info, resultados_proc, target_url: str, max_results: int, start_index: int, is_playlist_list: bool):
+        """Actualiza self.last_total_results a partir de la respuesta de yt-dlp o consulta auxiliar del canal."""
+        info_total = self._extraer_total_desde_info(info)
+        if info_total is not None:
+            self.last_total_results = max(info_total, start_index - 1 + len(resultados_proc))
+            return
+
+        if start_index <= 1:
+            if len(resultados_proc) < max_results:
+                self.last_total_results = len(resultados_proc)
+                self.last_has_more_results = False
+                return
+            if not is_playlist_list and isinstance(info, dict):
+                ch_id = info.get('channel_id') or (info.get('id') if str(info.get('id', '')).startswith('UC') else '')
+                is_channel_target = (
+                    bool(ch_id) or
+                    '/channel/' in target_url or
+                    '/@' in target_url or
+                    '/c/' in target_url or
+                    '/user/' in target_url
+                )
+                if is_channel_target:
+                    ch_total = self._obtener_total_videos_canal(ch_id, target_url)
+                    if ch_total is not None:
+                        self.last_total_results = max(ch_total, len(resultados_proc))
 
     def _extraer_flat_url(self, target_url: str, max_results: int = 50, is_playlist_list: bool = False, query: str = '', start_index: int = 1, parent_channel_name: str = ''):
 
@@ -1737,7 +1960,9 @@ class YouTubeSearchMixin:
 
                         parent_ch = info.get('uploader_url') or info.get('channel_url') or ''
 
-                        return self._procesar_entries(entries, max_results=max_results, is_playlist_list=is_playlist_list, query=query, start_index=start_index, parent_channel_url=parent_ch, parent_channel_name=raw_parent_ch)
+                        resultados_proc = self._procesar_entries(entries, max_results=max_results, is_playlist_list=is_playlist_list, query=query, start_index=start_index, parent_channel_url=parent_ch, parent_channel_name=raw_parent_ch)
+                        self._actualizar_total_flat_url(info, resultados_proc, target_url, max_results, start_index, is_playlist_list)
+                        return resultados_proc
 
                     if res.stderr and res.stderr.strip():
 
@@ -1819,7 +2044,9 @@ class YouTubeSearchMixin:
 
                     parent_ch = info.get('uploader_url') or info.get('channel_url') or ''
 
-                    return self._procesar_entries(entries, max_results=max_results, is_playlist_list=is_playlist_list, query=query, start_index=start_index, parent_channel_url=parent_ch, parent_channel_name=raw_parent_ch)
+                    resultados_proc = self._procesar_entries(entries, max_results=max_results, is_playlist_list=is_playlist_list, query=query, start_index=start_index, parent_channel_url=parent_ch, parent_channel_name=raw_parent_ch)
+                    self._actualizar_total_flat_url(info, resultados_proc, target_url, max_results, start_index, is_playlist_list)
+                    return resultados_proc
 
             except Exception as e:
 

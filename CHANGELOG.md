@@ -4,6 +4,19 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.11] - 2026-12-22
+
+### Corregido y Mejorado
+- **Paginación («Siguientes resultados») corregida en macOS**:
+  - Ampliado el ancho inicial de la ventana principal y corregido el recálculo de layout (`panel.Layout()`) al alternar el botón de búsqueda a *Limpiar resultados*, evitando que el botón *Siguientes resultados* quede recortado en macOS.
+  - Captura global multiplataforma de los atajos de paginación en `on_char_hook` y `on_lista_key_down`: soporte fiable para `Option+S` (incluyendo caracteres compuestos `ß`/`Í` y keycode físico `kVK_ANSI_S`), `Cmd+Shift+N` / `Ctrl+Shift+N` y `F3`, y etiqueta adaptada en el menú contextual.
+  - Refresco explícito y desplazamiento garantizado (`Refresh`/`Update`/`EnsureVisible`) en `wx.ListCtrl` al anexar resultados en macOS, y certificados CA de `certifi` incluidos en el paquete `.app` para llamadas HTTPS a Innertube.
+- **Total real de resultados y rango mostrado (Windows y macOS)**:
+  - Al realizar una búsqueda o abrir los vídeos de un canal o lista de reproducción, la aplicación obtiene el total real disponible (`playlist_count` en listas, playlist de subidas `VLUU...` en canales y `estimatedResults` en búsquedas de YouTube) y anuncia **«Encontrados X resultados, mostrando del 1 al 25»** (actualizándose a «mostrando del 1 al 50», etc. al cargar siguientes páginas) en lugar de mostrar el tamaño de página configurado.
+  - En fuentes sin total explícito con más páginas disponibles indica «Mostrando resultados del 1 al 25 (hay más disponibles)» y sincroniza la habilitación del botón *Siguientes resultados* con el total real.
+
+---
+
 ## [1.6.10] - 2026-12-21
 
 ### Corregido

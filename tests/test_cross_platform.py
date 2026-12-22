@@ -198,3 +198,35 @@ def test_clean_subprocess_env_strips_pyinstaller_and_dyld():
         assert clean.get('DYLD_LIBRARY_PATH') == '/opt/custom/lib'
         assert 'DYLD_FALLBACK_LIBRARY_PATH' not in clean
         assert clean['PATH'] == '/usr/bin:/bin'
+
+
+def test_downloader_total_results_extraction():
+    import json
+    from downloader import YouTubeDownloader
+
+    dl = YouTubeDownloader()
+    assert dl._extraer_total_desde_info({'playlist_count': 158}) == 158
+    assert dl._extraer_total_desde_info({'playlist_count': None, 'video_count': 42}) == 42
+    assert dl._extraer_total_desde_info({}) is None
+
+    fake_search_resp = MagicMock()
+    fake_search_resp.__enter__.return_value = fake_search_resp
+    fake_search_resp.read.return_value = json.dumps({'estimatedResults': '10912707'}).encode('utf-8')
+    with patch('downloader_search._urlopen', return_value=fake_search_resp):
+        assert dl._obtener_total_busqueda_youtube('python tutorial', 'video') == 10912707
+
+    fake_ch_resp = MagicMock()
+    fake_ch_resp.__enter__.return_value = fake_ch_resp
+    fake_ch_resp.read.return_value = json.dumps({
+        'header': {
+            'playlistHeaderRenderer': {
+                'numVideosText': {'runs': [{'text': '5.945'}, {'text': ' vídeos'}]}
+            }
+        }
+    }).encode('utf-8')
+    with patch('downloader_search._urlopen', return_value=fake_ch_resp):
+        assert dl._obtener_total_videos_canal('UCAuUUnT6oDeKwE6v1NGQxug') == 5945
+
+    dl.last_total_results = None
+    dl._actualizar_total_flat_url({'playlist_count': 158}, [{}] * 25, 'https://www.youtube.com/playlist?list=PL123', 25, 1, False)
+    assert dl.last_total_results == 158

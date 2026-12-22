@@ -1,12 +1,14 @@
 {
-  "version": "1.6.10",
+  "version": "1.6.11",
   "name": "Descargador de YouTube",
-  "date": "2026-12-21",
+  "date": "2026-12-22",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
   "fallback_url": "https://buscaapps.com/youtube/YouTubeDownloader.zip",
   "mac_arm64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-arm64.zip",
   "mac_x86_64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-x86_64.zip",
   "changelog": [
+    "v1.6.11: Corrección de 'Siguientes resultados' en macOS: botón siempre visible con recálculo correcto del layout, atajos fiables (Option+S, Cmd+Shift+N y F3), repintado de lista en Cocoa y certificados SSL (certifi) empaquetados para Innertube.",
+    "v1.6.11: Conteo real de resultados y rango mostrado en Windows y macOS: al buscar o listar vídeos de un canal o lista de reproducción ahora indica 'Encontrados X resultados, mostrando del 1 al 25' (y del 1 al 50, etc. al paginar) en lugar de mostrar solo el límite configurado.",
     "v1.6.10: Corrección crítica en macOS (Apple Silicon arm64 M1/M2/M3 e Intel x86_64) que impedía ejecutar descargas con error 'Failed to allocate PyConfig structure! Unsupported python version?'.",
     "v1.6.10: Aislamiento completo de variables de entorno PyInstaller (_PYI_*, PYTHONHOME, PYTHONPATH) y rutas DYLD al invocar yt-dlp y libmpv para evitar conflictos de libpython entre el paquete .app y yt-dlp_macos.",
     "v1.6.10: Empaquetado intacto de yt-dlp_macos y validación automática --smoke-test en GitHub Actions tras inicializar libmpv en ambas arquitecturas de macOS.",

@@ -19,6 +19,14 @@ try:
 except Exception:
     pass
 
+# Certificados CA de certifi para llamadas HTTPS (Innertube, actualizaciones) en macOS empaquetado
+try:
+    from PyInstaller.utils.hooks import collect_data_files
+    datas += collect_data_files('certifi')
+    hiddenimports.append('certifi')
+except Exception:
+    pass
+
 # Catálogos de traducción de wxWidgets (soporte de idioma español)
 import wx
 wx_locale_dir = os.path.join(os.path.dirname(wx.__file__), 'locale')
@@ -110,7 +118,7 @@ if sys.platform.startswith('win'):
 pyz = PYZ(a.pure)
 
 if sys.platform == 'darwin':
-    app_version = '1.6.10'
+    app_version = '1.6.11'
     try:
         with open('version.json', 'r', encoding='utf-8') as vf:
             app_version = json.load(vf).get('version', app_version)

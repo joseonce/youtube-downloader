@@ -184,6 +184,36 @@ class MainListEventsMixin:
 
 
 
+    def _es_atajo_siguientes(self, event):
+        """
+        Detecta los atajos de 'Siguientes resultados' de forma fiable en Windows y macOS:
+        - Alt+S / Option+S (incluyendo los caracteres compuestos ß/Í y keycode físico kVK_ANSI_S=1 en macOS)
+        - Ctrl+Shift+N / Cmd+Shift+N
+        - F3
+        """
+        keycode = event.GetKeyCode()
+        modifiers = event.GetModifiers()
+        unicode_key = event.GetUnicodeKey() if hasattr(event, 'GetUnicodeKey') else 0
+        raw_keycode = event.GetRawKeyCode() if hasattr(event, 'GetRawKeyCode') else -1
+
+        if keycode == wx.WXK_F3 and modifiers in (wx.MOD_NONE, 0):
+            return True
+
+        cmd_shift = getattr(wx, 'MOD_CMD', wx.MOD_CONTROL) | wx.MOD_SHIFT
+        ctrl_shift = wx.MOD_CONTROL | wx.MOD_SHIFT
+        if keycode in (ord('N'), ord('n')) and modifiers in (ctrl_shift, cmd_shift):
+            return True
+
+        if modifiers == wx.MOD_ALT:
+            if keycode in (ord('S'), ord('s')):
+                return True
+            if unicode_key in (ord('S'), ord('s'), ord('ß'), ord('Í'), ord('í')):
+                return True
+            if sys.platform == 'darwin' and raw_keycode == 1:
+                return True
+
+        return False
+
     def on_char_hook(self, event):
 
         focus = self.FindFocus()
@@ -292,6 +322,14 @@ class MainListEventsMixin:
 
 
 
+        if self._es_atajo_siguientes(event):
+
+            self.on_btn_siguientes(None)
+
+            return
+
+
+
         if focus == self.lista_resultados:
 
             if keycode in (wx.WXK_DELETE, wx.WXK_NUMPAD_DELETE):
@@ -390,7 +428,7 @@ class MainListEventsMixin:
 
 
 
-        if keycode in (ord('S'), ord('s')) and modifiers == wx.MOD_ALT:
+        if self._es_atajo_siguientes(event):
 
             self.on_btn_siguientes(None)
 
@@ -1059,7 +1097,8 @@ class MainListEventsMixin:
 
             menu.AppendSeparator()
 
-            item_sig = menu.Append(wx.ID_ANY, "Cargar &siguientes resultados\tAlt+S")
+            atajo_ctx = "Ctrl+Shift+N" if sys.platform == 'darwin' else "Alt+S"
+            item_sig = menu.Append(wx.ID_ANY, f"Cargar &siguientes resultados\t{atajo_ctx}")
 
             self.Bind(wx.EVT_MENU, self.on_btn_siguientes, item_sig)
 

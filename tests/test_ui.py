@@ -1536,6 +1536,144 @@ def test_carpeta_descarga_youtube_music_en_opciones():
     print("  -> Carpeta de descarga de YouTube Music configurable validada con éxito.")
 
 
+def test_total_resultados_rango_y_paginacion_ui():
+    print("\n[18/19] Probando formato 'Encontrados X resultados, mostrando del 1 al 25' y paginación...")
+    import wx
+    from unittest.mock import patch
+    import ui
+
+    app = wx.App.Get() or wx.App(False)
+    frame = ui.MainFrame()
+    frame.config['max_results'] = 25
+
+    def _make_batch(start, count):
+        return [
+            {
+                'index': i,
+                'id': f'vid_{i}',
+                'title': f'Vídeo {i}',
+                'channel': 'Canal Demo',
+                'duration': '03:00',
+                'duration_seconds': 180,
+                'views': '10K visitas',
+                'url': f'https://www.youtube.com/watch?v=vid_{i:04d}',
+                'is_playlist': False,
+                'is_channel': False,
+                'selected': False,
+            }
+            for i in range(start, start + count)
+        ]
+
+    # 1. Lista con 158 vídeos totales: página 1 (1..25)
+    anuncios = []
+    with patch('ui.accessibility.speak', side_effect=lambda m, **kw: anuncios.append(m)):
+        frame.last_search_kind = 'playlist_videos'
+        frame._on_search_completed(_make_batch(1, 25), "Vídeos de la lista Demo", append=False, total_resultados=158)
+
+        status_txt = frame.status_bar.GetStatusText(0)
+        lbl_txt = frame.lbl_results_info.GetLabel()
+        assert "Encontrados 158 resultados, mostrando del 1 al 25" in status_txt, f"Status inesperado: {status_txt}"
+        assert "Encontrados 158 resultados, mostrando del 1 al 25" in anuncios[-1], f"Anuncio inesperado: {anuncios[-1]}"
+        assert "encontrados 158, mostrando del 1 al 25" in lbl_txt.lower(), f"Label inesperado: {lbl_txt}"
+        assert "25 resultados encontrados" not in status_txt
+        assert frame.btn_siguientes.IsEnabled() is True
+        assert frame.item_siguientes.IsEnabled() is True
+
+        # Comprobar que btn_siguientes permanece dentro del ancho de la ventana tras cambiar btn_buscar a 'Limpiar resultados'
+        frame.Layout()
+        btn_rect = frame.btn_siguientes.GetRect()
+        frame_w = frame.GetClientSize().Width
+        assert btn_rect.GetRight() <= frame_w + 5, f"btn_siguientes recortado: right={btn_rect.GetRight()} > frame_w={frame_w}"
+
+        # 2. Paginación (página 2: 26..50 de 158)
+        frame._on_search_completed(_make_batch(26, 25), "Vídeos de la lista Demo", append=True, total_resultados=158)
+        status_txt2 = frame.status_bar.GetStatusText(0)
+        lbl_txt2 = frame.lbl_results_info.GetLabel()
+        assert "Encontrados 158 resultados, mostrando del 1 al 50" in status_txt2, f"Status p2 inesperado: {status_txt2}"
+        assert "encontrados 158, mostrando del 1 al 50" in lbl_txt2.lower(), f"Label p2 inesperado: {lbl_txt2}"
+        assert frame.btn_siguientes.IsEnabled() is True
+
+        # 3. Última página (llega al total 55 de 55 -> deshabilita btn_siguientes)
+        frame._on_search_completed(_make_batch(1, 25), "Vídeos de la lista Corta", append=False, total_resultados=40)
+        assert frame.btn_siguientes.IsEnabled() is True
+        frame._on_search_completed(_make_batch(26, 15), "Vídeos de la lista Corta", append=True, total_resultados=40)
+        assert frame.btn_siguientes.IsEnabled() is False
+        assert "Encontrados 40 resultados, mostrando del 1 al 40" in frame.status_bar.GetStatusText(0)
+
+        # 4. Canal con 5.945 vídeos totales (formato con separador de miles)
+        frame.last_search_kind = 'canal_videos'
+        frame._on_search_completed(_make_batch(1, 25), "Vídeos del canal TED", append=False, total_resultados=5945)
+        assert "Encontrados 5.945 resultados, mostrando del 1 al 25" in frame.status_bar.GetStatusText(0)
+
+        # 5. Total desconocido con más resultados disponibles (ej. YouTube Music) -> NO debe decir '25 resultados encontrados'
+        frame.last_search_kind = 'search'
+        frame._on_search_completed(_make_batch(1, 25), "Juan Pardo", append=False, total_resultados=None, has_more_results=True)
+        st_unk = frame.status_bar.GetStatusText(0)
+        assert "del 1 al 25" in st_unk and "25 resultados encontrados" not in st_unk, f"Status desconocido inesperado: {st_unk}"
+        assert frame.btn_siguientes.IsEnabled() is True
+
+    frame._is_shutting_down = True
+    frame.Destroy()
+    print("  -> Formato de total/rango y paginación validado con éxito.")
+
+
+def test_atajos_siguientes_resultados_macos_y_windows():
+    print("\n[19/19] Probando atajos de 'Siguientes resultados' en Windows y macOS (Option+S, Cmd+Shift+N, F3)...")
+    import wx
+    from unittest.mock import patch
+    import ui
+
+    app = wx.App.Get() or wx.App(False)
+    frame = ui.MainFrame()
+
+    class MockKeyEvt:
+        def __init__(self, keycode, modifiers=0, unicode_key=0, raw_keycode=0):
+            self._kc = keycode
+            self._mod = modifiers
+            self._uk = unicode_key
+            self._rk = raw_keycode
+            self.skipped = False
+        def GetKeyCode(self):
+            return self._kc
+        def GetModifiers(self):
+            return self._mod
+        def GetUnicodeKey(self):
+            return self._uk
+        def GetRawKeyCode(self):
+            return self._rk
+        def Skip(self):
+            self.skipped = True
+
+    llamadas = []
+    with patch.object(frame, 'on_btn_siguientes', side_effect=lambda e=None: llamadas.append('sig')):
+        # Windows Alt+S
+        frame.on_char_hook(MockKeyEvt(ord('S'), wx.MOD_ALT, ord('S')))
+        assert len(llamadas) == 1
+
+        # macOS Option+S traducido a 'ß' o 'Í'
+        frame.on_char_hook(MockKeyEvt(0, wx.MOD_ALT, ord('ß')))
+        assert len(llamadas) == 2
+        frame.on_char_hook(MockKeyEvt(0, wx.MOD_ALT, ord('Í')))
+        assert len(llamadas) == 3
+
+        # macOS Option+S vía keycode físico kVK_ANSI_S = 1
+        with patch('main_list_events_mixin.sys.platform', 'darwin'):
+            frame.on_char_hook(MockKeyEvt(0, wx.MOD_ALT, 0, raw_keycode=1))
+            assert len(llamadas) == 4
+
+        # Ctrl+Shift+N / Cmd+Shift+N
+        frame.on_char_hook(MockKeyEvt(ord('N'), wx.MOD_CONTROL | wx.MOD_SHIFT, ord('N')))
+        assert len(llamadas) == 5
+
+        # F3
+        frame.on_char_hook(MockKeyEvt(wx.WXK_F3, 0, 0))
+        assert len(llamadas) == 6
+
+    frame._is_shutting_down = True
+    frame.Destroy()
+    print("  -> Atajos multiplataforma para 'Siguientes resultados' validados con éxito.")
+
+
 if __name__ == '__main__':
     test_gui_init_and_selection()
     test_config_persistence_and_paths()
@@ -1554,6 +1692,8 @@ if __name__ == '__main__':
     test_recalculo_columnas_al_eliminar_favoritos()
     test_mostrar_canciones_mismo_album_ui()
     test_carpeta_descarga_youtube_music_en_opciones()
+    test_total_resultados_rango_y_paginacion_ui()
+    test_atajos_siguientes_resultados_macos_y_windows()
     print("\n[OK] Todas las pruebas de test_ui.py pasaron satisfactoriamente.")
     import os
     os._exit(0)
