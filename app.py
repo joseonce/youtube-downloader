@@ -41,8 +41,10 @@ def confirm_update_ready():
 
 class YouTubeApp(wx.App):
     def OnInit(self):
+        # Configurar certificados CA (certifi / /etc/ssl/cert.pem) antes de cualquier consulta HTTPS en macOS .app
+        from config_manager import init_wx_spanish_locale, configure_ssl_certs
+        configure_ssl_certs()
         # Asegurar idioma castellano (español) en wxWidgets / wxPython
-        from config_manager import init_wx_spanish_locale
         init_wx_spanish_locale(self)
 
         # Inicializar subsistema de accesibilidad
@@ -105,6 +107,21 @@ class YouTubeApp(wx.App):
             dyld_cur = os.environ.get('DYLD_LIBRARY_PATH', '')
             if '.app/Contents/' in dyld_cur:
                 errors.append(f"DYLD_LIBRARY_PATH contaminado: {dyld_cur}")
+
+        ca_bundle = config_manager.get_ca_bundle_path()
+        print("SMOKE: ca_bundle=", ca_bundle, flush=True)
+        if sys.platform == 'darwin' and not ca_bundle:
+            errors.append("No se encontró bundle CA (certifi ni /etc/ssl/cert.pem) para HTTPS en macOS")
+        try:
+            import urllib.request
+            import updater
+            req_upd = urllib.request.Request(updater.CHECK_UPDATE_URL, headers={"User-Agent": "YouTubeDownloader-SmokeTest"})
+            with config_manager.urlopen_with_ssl(req_upd, timeout=10) as resp_upd:
+                print("SMOKE: update HTTPS status=", resp_upd.status, flush=True)
+                if resp_upd.status != 200:
+                    errors.append(f"Consulta HTTPS version.json devolvió status {resp_upd.status}")
+        except Exception as ex:
+            errors.append(f"Consulta HTTPS version.json falló (SSL): {ex}")
 
         clean_env = config_manager.get_clean_subprocess_env()
         ytdlp = config_manager.get_external_ytdlp_exe()

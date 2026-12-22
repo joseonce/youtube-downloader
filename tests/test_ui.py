@@ -1862,6 +1862,14 @@ def test_ordenacion_catalogo_completo_canal_y_paginacion_local():
         assert frame._pending_sort_after_catalog is None
         assert frame.resultados[0]['id'] == 'chv_55'
 
+        # 8. Simular macOS (darwin): al anexar siguientes resultados reconstruye la lista completa y enfoca el primer nuevo elemento
+        with patch('main_search_mixin.sys.platform', 'darwin'):
+            frame._on_search_completed([dict(x) for x in all_60[:25]], "Demo Mac", append=False, total_resultados=60)
+            frame._on_search_completed([dict(x) for x in all_60[25:50]], "Demo Mac", append=True, total_resultados=60)
+            assert frame.lista_resultados.GetItemCount() == 50
+            assert frame.lista_resultados.GetFirstSelected() == 25
+            assert frame.lista_resultados.GetItemText(25, 0) == "Vídeo canal 26"
+
     frame._is_shutting_down = True
     frame.Destroy()
     print("  -> Ordenación global sobre catálogo completo y paginación local validada con éxito.")

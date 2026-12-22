@@ -19,7 +19,7 @@ from update_transaction import UPDATE_SCRIPT
 import wx
 import accessibility
 
-APP_VERSION = "1.6.13"
+APP_VERSION = "1.6.14"
 APP_NAME = "Descargador de YouTube"
 CHECK_UPDATE_URL = "https://raw.githubusercontent.com/joseonce/youtube-downloader/main/version.json"
 FALLBACK_UPDATE_URL = "https://buscaapps.com/youtube/version.json"
@@ -57,20 +57,25 @@ def get_platform_update_url(data: dict) -> str:
     return data.get("url") or ""
 
 
-def check_for_app_update():
+def check_for_app_update(raise_on_error: bool = False):
     """
     Consulta version.json en GitHub (servidor principal) o buscaapps.com (servidor de respaldo).
     Retorna el diccionario con la información si hay una versión superior compatible con esta plataforma,
     o None si ya está al día o aún no se ha publicado paquete para este sistema.
+    Si raise_on_error=True y todos los servidores fallan por error de red/SSL, relanza el último error.
     """
+    from config_manager import urlopen_with_ssl
+    last_error = None
+    any_server_ok = False
     for url in (CHECK_UPDATE_URL, FALLBACK_UPDATE_URL):
         try:
             req = urllib.request.Request(
                 url,
                 headers={"User-Agent": f"YouTubeDownloader/{APP_VERSION} ({sys.platform}; {platform.machine()})"}
             )
-            with urllib.request.urlopen(req, timeout=8) as response:
+            with urlopen_with_ssl(req, timeout=8, urlopen_fn=urllib.request.urlopen) as response:
                 if response.status == 200:
+                    any_server_ok = True
                     content = response.read().decode('utf-8')
                     data = json.loads(content)
                     remote_ver = data.get("version", "0.0.0")
@@ -80,10 +85,14 @@ def check_for_app_update():
                         return data
                     return None
         except urllib.error.HTTPError as e:
+            last_error = e
             if e.code == 404:
                 continue
-        except Exception:
+        except Exception as e:
+            last_error = e
             continue
+    if raise_on_error and not any_server_ok and last_error is not None:
+        raise last_error
     return None
 
 
@@ -343,13 +352,14 @@ class AppUpdateDialog(wx.Dialog):
         urls_to_try = [u for u in [self.download_url, self.fallback_download_url] if u]
         last_error = None
 
+        from config_manager import urlopen_with_ssl
         for download_url in urls_to_try:
             try:
                 req = urllib.request.Request(
                     download_url,
                     headers={"User-Agent": f"YouTubeDownloader/{APP_VERSION} (Portable Updater)"}
                 )
-                with urllib.request.urlopen(req, timeout=30) as resp, open(temp_zip, 'wb') as out_f:
+                with urlopen_with_ssl(req, timeout=30, urlopen_fn=urllib.request.urlopen) as resp, open(temp_zip, 'wb') as out_f:
                     total_size = int(resp.headers.get('Content-Length', 0))
                     downloaded = 0
                     block_size = 65536
@@ -462,7 +472,11 @@ def start_background_check(parent_window):
         try:
             update_info = check_for_app_update()
             if update_info and parent_window:
-                wx.CallAfter(lambda: AppUpdateDialog(parent_window, update_info).ShowModal())
+                def _show_dlg():
+                    dlg = AppUpdateDialog(parent_window, update_info)
+                    dlg.ShowModal()
+                    dlg.Destroy()
+                wx.CallAfter(_show_dlg)
         except Exception:
             pass  # En comprobación silenciosa no mostramos errores de conexión
 
@@ -479,9 +493,13 @@ def manual_check_for_updates(parent_window):
 
     def _worker():
         try:
-            update_info = check_for_app_update()
+            update_info = check_for_app_update(raise_on_error=True)
             if update_info:
-                wx.CallAfter(lambda: AppUpdateDialog(parent_window, update_info).ShowModal())
+                def _show_dlg():
+                    dlg = AppUpdateDialog(parent_window, update_info)
+                    dlg.ShowModal()
+                    dlg.Destroy()
+                wx.CallAfter(_show_dlg)
             else:
                 msg = f"Ya dispones de la versión más reciente del Descargador de YouTube (v{APP_VERSION})."
                 def _show_ok():

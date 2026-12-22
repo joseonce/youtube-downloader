@@ -4,6 +4,21 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.14] - 2026-12-22
+
+### Corregido y Mejorado
+- **Actualización automática y certificados SSL en macOS (Apple Silicon e Intel)**:
+  - Configurado almacén CA global al arranque (`certifi` empaquetado con respaldo a `/etc/ssl/cert.pem`) y aplicado a todas las consultas/descargas HTTPS en `updater.py`, `streaming.py`, `downloader.py` y `downloader_search.py`.
+  - Resuelve tanto la detección/descarga automática de nuevas versiones de la aplicación en macOS como el fallo `SSL: CERTIFICATE_VERIFY_FAILED` al comprobar la versión Nightly de `yt-dlp`.
+  - La comprobación manual (*Ayuda -> Comprobar actualizaciones*) informa de errores de conexión reales en lugar de mostrar falsamente que la app está al día, y `--smoke-test` valida ahora la consulta HTTPS real a `version.json` en GitHub Actions.
+- **Paginación («Siguientes resultados») limpia en macOS y búsquedas de YouTube**:
+  - En macOS (`wxGenericListCtrl` + VoiceOver), al cargar siguientes resultados se reconstruye la tabla y se actualiza el foco para que VoiceOver muestre siempre el recuento e índice exactos (evitando lecturas obsoletas como «16 de 26»).
+  - En búsquedas de YouTube, se compensan los duplicados por cambio de ranking entre páginas para entregar bloques completos de 25 resultados nuevos.
+- **Avance y retroceso fluido en el reproductor (precarga en segundo plano)**:
+  - Configurada caché de lectura anticipada en segundo plano en MPV (`cache=yes`, `demuxer-readahead-secs=300`, `demuxer-max-bytes=150MiB`, `demuxer-max-back-bytes=50MiB`, `cache-pause-initial=no`, reconexión automática lavf) para avanzar y retroceder con las flechas de forma instantánea y sin cortes.
+
+---
+
 ## [1.6.13] - 2026-12-22
 
 ### Mejorado

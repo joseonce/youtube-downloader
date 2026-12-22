@@ -649,8 +649,12 @@ class PlayerControlsMixin:
         if mp:
             try:
                 mp.seek(seconds, reference='relative')
-                cur_sec = int(mp.time_pos or 0)
+                cur_sec = int(max(0, (mp.time_pos or 0)))
                 tot_sec = int(mp.duration or 0)
+                if tot_sec > 0:
+                    cur_sec = min(cur_sec, tot_sec)
+                    if hasattr(self, 'slider_pos') and self.slider_pos:
+                        self.slider_pos.SetValue(int((cur_sec / tot_sec) * 1000))
                 self.lbl_time.SetLabel(f"{formatear_duracion(cur_sec)} / {formatear_duracion(tot_sec) if tot_sec else '--:--'}")
                 return
             except Exception:

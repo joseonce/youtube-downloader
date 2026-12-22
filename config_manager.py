@@ -6,8 +6,10 @@ import json
 import os
 import platform
 import shutil
+import ssl
 import subprocess
 import sys
+import urllib.request
 import webbrowser
 
 IS_MACOS = (sys.platform == 'darwin')
@@ -370,6 +372,57 @@ def _ensure_bundled_ytdlp_extracted():
         except Exception:
             pass
         return None
+
+
+def get_ca_bundle_path():
+    """
+    Resuelve un archivo de certificados CA válido para HTTPS en entornos congelados
+    (especialmente macOS .app donde la ruta compilada de OpenSSL no existe en el equipo destino).
+    """
+    env_ca = (os.environ.get('SSL_CERT_FILE') or '').strip()
+    if env_ca and os.path.isfile(env_ca):
+        return env_ca
+    try:
+        import certifi
+        cpath = certifi.where()
+        if cpath and os.path.isfile(cpath):
+            return cpath
+    except Exception:
+        pass
+    for cand in ('/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt'):
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def configure_ssl_certs():
+    """Configura SSL_CERT_FILE / REQUESTS_CA_BUNDLE al arranque para evitar fallos SSL en macOS .app."""
+    ca_path = get_ca_bundle_path()
+    if ca_path:
+        os.environ.setdefault('SSL_CERT_FILE', ca_path)
+        os.environ.setdefault('REQUESTS_CA_BUNDLE', ca_path)
+    return ca_path
+
+
+def get_ssl_context():
+    """Retorna un SSLContext configurado con el almacén CA empaquetado o del sistema."""
+    ca_path = get_ca_bundle_path()
+    if ca_path:
+        try:
+            return ssl.create_default_context(cafile=ca_path)
+        except Exception:
+            pass
+    return ssl.create_default_context()
+
+
+def urlopen_with_ssl(req, timeout=10, urlopen_fn=None):
+    """Abre una petición urllib usando get_ssl_context() con compatibilidad para mocks en pruebas."""
+    fn = urlopen_fn or urllib.request.urlopen
+    ctx = get_ssl_context()
+    try:
+        return fn(req, timeout=timeout, context=ctx)
+    except TypeError:
+        return fn(req, timeout=timeout)
 
 
 def get_clean_subprocess_env():

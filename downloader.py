@@ -696,7 +696,8 @@ class YouTubeDownloader(YouTubeSearchMixin):
                 data=data,
                 headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            from config_manager import urlopen_with_ssl
+            with urlopen_with_ssl(req, timeout=20, urlopen_fn=urllib.request.urlopen) as resp:
                 data_json = json.loads(resp.read().decode('utf-8'))
                 res_bloques = data_json[0] if data_json and isinstance(data_json, list) else []
                 traduccion = "".join(s[0] for s in res_bloques if s and isinstance(s, list) and s[0])
@@ -832,9 +833,10 @@ class YouTubeDownloader(YouTubeSearchMixin):
         if not track_url:
             raise RuntimeError("No se encontró transcripción ni subtítulos disponibles para este vídeo.")
 
+        from config_manager import urlopen_with_ssl
         headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
         req = urllib.request.Request(track_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urlopen_with_ssl(req, timeout=15, urlopen_fn=urllib.request.urlopen) as resp:
             content = resp.read().decode('utf-8')
 
         if track_ext == 'json3':

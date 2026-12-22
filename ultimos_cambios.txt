@@ -1,4 +1,27 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.14)
+Fecha: 22 de Diciembre de 2026
+========================================================================
+
+CORRECCIONES Y MEJORAS EN LA VERSIÓN 1.6.14:
+
+1. Actualización Automática y Certificados SSL en macOS:
+   - Resuelto el error SSL: CERTIFICATE_VERIFY_FAILED en el paquete .app de
+     macOS (Apple Silicon e Intel) que impedía detectar nuevas versiones de
+     la app y comprobar/actualizar yt-dlp Nightly.
+   - Verificación HTTPS automatizada en GitHub Actions (--smoke-test).
+
+2. Paginación («Siguientes resultados») Corregida en macOS:
+   - Corregido el desfase de recuento e índice en VoiceOver al cargar más
+     resultados en Mac (evitando anuncios como «16 de 26») y compensados
+     duplicados en búsquedas de YouTube para entregar bloques exactos.
+
+3. Avance y Retroceso Instantáneo en el Reproductor (Precarga en Fondo):
+   - Activada caché anticipada en segundo plano en MPV (hasta 5 minutos /
+     150 MiB hacia adelante y 50 MiB hacia atrás) para que avanzar y
+     retroceder con las flechas sea inmediato y sin pausas.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.13)
 Fecha: 22 de Diciembre de 2026
 ========================================================================

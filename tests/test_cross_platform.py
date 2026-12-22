@@ -253,3 +253,45 @@ def test_parse_views_number_and_timestamp_processing():
     assert res[1]['upload_date'] == '20240501'
     assert isinstance(res[1]['timestamp'], int) and res[1]['timestamp'] > 1700000000
     assert res[1]['orig_index'] == 2
+
+
+def test_macos_updater_uses_ssl_context_and_reports_errors():
+    import json
+    import ssl
+    import config_manager
+    import updater
+
+    ctx = config_manager.get_ssl_context()
+    assert isinstance(ctx, ssl.SSLContext)
+
+    captured = {}
+
+    def fake_urlopen(req, timeout=8, context=None):
+        captured['context'] = context
+        resp = MagicMock()
+        resp.status = 200
+        resp.read.return_value = json.dumps({
+            'version': '9.9.9',
+            'mac_arm64_url': 'https://example.com/mac-arm64.zip',
+            'mac_x86_64_url': 'https://example.com/mac-x86_64.zip',
+        }).encode('utf-8')
+        resp.__enter__.return_value = resp
+        return resp
+
+    with patch.object(sys, 'platform', 'darwin'), \
+         patch('updater.platform.machine', return_value='arm64'), \
+         patch('updater.urllib.request.urlopen', side_effect=fake_urlopen):
+        res = updater.check_for_app_update()
+        assert res is not None and res['version'] == '9.9.9'
+        assert isinstance(captured.get('context'), ssl.SSLContext)
+
+    # En comprobación manual (raise_on_error=True), un fallo SSL/red debe propagarse y no decir 'al día'
+    with patch.object(sys, 'platform', 'darwin'), \
+         patch('updater.urllib.request.urlopen', side_effect=ssl.SSLCertVerificationError("cert failed")):
+        assert updater.check_for_app_update(raise_on_error=False) is None
+        raised = False
+        try:
+            updater.check_for_app_update(raise_on_error=True)
+        except ssl.SSLCertVerificationError:
+            raised = True
+        assert raised is True

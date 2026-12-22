@@ -69,12 +69,13 @@ def check_nightly_version():
     Consulta la API de GitHub para obtener la última versión Nightly disponible.
     Retorna (tag_name, download_url, release_date).
     """
+    from config_manager import urlopen_with_ssl
     api_url = "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"
     req = urllib.request.Request(
         api_url,
         headers={'User-Agent': 'YouTubeDownloader-wx-App'}
     )
-    with urllib.request.urlopen(req, timeout=10) as response:
+    with urlopen_with_ssl(req, timeout=10, urlopen_fn=urllib.request.urlopen) as response:
         if response.status == 200:
             data = json.loads(response.read().decode('utf-8'))
             tag_name = data.get('tag_name', '')
@@ -121,8 +122,9 @@ def download_file_with_progress(url, dest_path, progress_callback=None):
             os.makedirs(dest_dir, exist_ok=True)
         req = urllib.request.Request(url, headers={'User-Agent': 'YouTubeDownloader-wx-App'})
         temp_path = f"{dest_path}.{os.getpid()}.tmp"
+        from config_manager import urlopen_with_ssl
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            with urlopen_with_ssl(req, timeout=30, urlopen_fn=urllib.request.urlopen) as response:
                 total_size = int(response.headers.get('content-length', 0))
                 downloaded = 0
                 block_size = 65536

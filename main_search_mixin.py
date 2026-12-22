@@ -36,14 +36,60 @@ class MainSearchMixin:
         return "Option+S o Cmd+Shift+N" if sys.platform == 'darwin' else "Alt+S"
 
     def _asegurar_visible_fila(self, row_idx):
-        """Asegura el desplazamiento y repintado de una fila (útil en wxOSX/Cocoa)."""
+        """Asegura el desplazamiento, foco y repintado de una fila (crucial para VoiceOver en wxOSX/Cocoa)."""
         try:
             if hasattr(self, 'lista_resultados') and self.lista_resultados and 0 <= row_idx < self.lista_resultados.GetItemCount():
+                if sys.platform == 'darwin':
+                    prev_sel = self.lista_resultados.GetFirstSelected()
+                    if prev_sel != -1 and prev_sel != row_idx:
+                        self.lista_resultados.Select(prev_sel, 0)
+                    self.lista_resultados.Select(row_idx)
+                    self.lista_resultados.Focus(row_idx)
                 self.lista_resultados.EnsureVisible(row_idx)
                 self.lista_resultados.Refresh()
                 self.lista_resultados.Update()
         except Exception:
             pass
+
+    def _insertar_filas_append(self, nuevos, prev_count, es_musica=False):
+        """
+        Añade los nuevos elementos a self.lista_resultados y enfoca prev_count.
+        En macOS (wxGenericListCtrl + VoiceOver), reconstruye la tabla completa tras anexar
+        para que NSAccessibility actualice el recuento real de filas y no anuncie índices obsoletos.
+        """
+        if sys.platform == 'darwin':
+            self.lista_resultados.DeleteAllItems()
+            for idx, r in enumerate(self.resultados, 1):
+                r['index'] = idx
+                titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=False)
+                item_row = self.lista_resultados.InsertItem(self.lista_resultados.GetItemCount(), titulo_text, img_idx)
+                col1, col2, col3 = self._obtener_textos_columnas_item(r, modo_musica=es_musica)
+                self.lista_resultados.SetItem(item_row, 1, col1)
+                self.lista_resultados.SetItem(item_row, 2, col2)
+                self.lista_resultados.SetItem(item_row, 3, col3)
+            try:
+                self.lista_resultados.SendSizeEvent()
+            except Exception:
+                pass
+        else:
+            for r in nuevos:
+                titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=False)
+                item_row = self.lista_resultados.InsertItem(self.lista_resultados.GetItemCount(), titulo_text, img_idx)
+                col1, col2, col3 = self._obtener_textos_columnas_item(r, modo_musica=es_musica)
+                self.lista_resultados.SetItem(item_row, 1, col1)
+                self.lista_resultados.SetItem(item_row, 2, col2)
+                self.lista_resultados.SetItem(item_row, 3, col3)
+
+        prev_sel = self.lista_resultados.GetFirstSelected()
+        if prev_sel != -1 and prev_sel != prev_count:
+            self.lista_resultados.Select(prev_sel, 0)
+        self.lista_resultados.Select(prev_count)
+        self.lista_resultados.Focus(prev_count)
+        self.lista_resultados.EnsureVisible(prev_count)
+        self.lista_resultados.Refresh()
+        self.lista_resultados.Update()
+        self.lista_resultados.SetFocus()
+        wx.CallAfter(self._asegurar_visible_fila, prev_count)
 
     def _cancelar_carga_catalogo(self):
         """Invalida cualquier carga en segundo plano del catálogo completo anterior."""
@@ -1246,12 +1292,6 @@ class MainSearchMixin:
                 for r in nuevos:
                     r['index'] = len(self.resultados) + 1
                     self.resultados.append(r)
-                    titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=False)
-                    item_row = self.lista_resultados.InsertItem(self.lista_resultados.GetItemCount(), titulo_text, img_idx)
-                    col1, col2, col3 = self._obtener_textos_columnas_item(r, modo_musica=es_musica)
-                    self.lista_resultados.SetItem(item_row, 1, col1)
-                    self.lista_resultados.SetItem(item_row, 2, col2)
-                    self.lista_resultados.SetItem(item_row, 3, col3)
 
                 total_count = len(self.resultados)
                 self.next_start_index = 1 + total_count
@@ -1270,16 +1310,7 @@ class MainSearchMixin:
                 if hasattr(self, 'item_siguientes'):
                     self.item_siguientes.Enable(puede_paginar)
 
-                prev_sel = self.lista_resultados.GetFirstSelected()
-                if prev_sel != -1 and prev_sel != prev_count:
-                    self.lista_resultados.Select(prev_sel, 0)
-                self.lista_resultados.Select(prev_count)
-                self.lista_resultados.Focus(prev_count)
-                self.lista_resultados.EnsureVisible(prev_count)
-                self.lista_resultados.Refresh()
-                self.lista_resultados.Update()
-                self.lista_resultados.SetFocus()
-                wx.CallAfter(self._asegurar_visible_fila, prev_count)
+                self._insertar_filas_append(nuevos, prev_count, es_musica=es_musica)
 
                 if total_disp is not None:
                     total_str = self._formatear_cantidad(total_disp)
@@ -1306,6 +1337,8 @@ class MainSearchMixin:
         search_type = self.last_search_type
         target_url = self.last_target_url
         sort_by_active = getattr(self, '_search_sort_by', None)
+        excl_ids = {r.get('id') for r in self.resultados if r.get('id')}
+        excl_urls = {r.get('url') for r in self.resultados if r.get('url')}
 
         self.is_searching = True
         self.btn_buscar.Enable(False)
@@ -1340,18 +1373,28 @@ class MainSearchMixin:
                     pl_nombre = self.current_playlist_title or "la lista"
                     query_desc = f"Vídeos de la lista {pl_nombre}"
                 else:
-                    resultados = self.downloader.buscar(query, max_results=max_results, engine=engine, search_type=search_type, start_index=start_index, sort_by=sort_by_active)
+                    resultados = self.downloader.buscar(
+                        query,
+                        max_results=max_results,
+                        engine=engine,
+                        search_type=search_type,
+                        start_index=start_index,
+                        sort_by=sort_by_active,
+                        exclude_ids=excl_ids,
+                        exclude_urls=excl_urls,
+                    )
                     query_desc = query
 
                 total_res = getattr(self.downloader, 'last_total_results', None)
                 has_more = getattr(self.downloader, 'last_has_more_results', None)
-                wx.CallAfter(self._on_search_completed, resultados, query_desc, True, total_res, has_more)
+                raw_scanned = getattr(self.downloader, 'last_fetched_raw_count', None)
+                wx.CallAfter(self._on_search_completed, resultados, query_desc, True, total_res, has_more, raw_scanned)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_search_completed(self, resultados, query_desc, append=False, total_resultados=None, has_more_results=None):
+    def _on_search_completed(self, resultados, query_desc, append=False, total_resultados=None, has_more_results=None, raw_scanned=None):
         sound_manager.stop_waiting_sound()
         self.is_searching = False
         self.btn_buscar.Enable(True)
@@ -1413,14 +1456,9 @@ class MainSearchMixin:
                         cat_ids.add(r.get('id'))
                     if r.get('url'):
                         cat_urls.add(r.get('url'))
-                titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=False)
-                item_row = self.lista_resultados.InsertItem(self.lista_resultados.GetItemCount(), titulo_text, img_idx)
-                col1, col2, col3 = self._obtener_textos_columnas_item(r, modo_musica=es_musica)
-                self.lista_resultados.SetItem(item_row, 1, col1)
-                self.lista_resultados.SetItem(item_row, 2, col2)
-                self.lista_resultados.SetItem(item_row, 3, col3)
 
-            self.next_start_index += len(resultados)
+            step_inc = max(len(resultados), int(raw_scanned)) if raw_scanned else len(resultados)
+            self.next_start_index += step_inc
             total_count = len(self.resultados)
 
             if total_resultados is not None:
@@ -1441,16 +1479,7 @@ class MainSearchMixin:
             if hasattr(self, 'item_siguientes'):
                 self.item_siguientes.Enable(puede_paginar)
 
-            prev_sel = self.lista_resultados.GetFirstSelected()
-            if prev_sel != -1 and prev_sel != prev_count:
-                self.lista_resultados.Select(prev_sel, 0)
-            self.lista_resultados.Select(prev_count)
-            self.lista_resultados.Focus(prev_count)
-            self.lista_resultados.EnsureVisible(prev_count)
-            self.lista_resultados.Refresh()
-            self.lista_resultados.Update()
-            self.lista_resultados.SetFocus()
-            wx.CallAfter(self._asegurar_visible_fila, prev_count)
+            self._insertar_filas_append(nuevos, prev_count, es_musica=es_musica)
 
             if getattr(self, 'last_total_results', None) is not None:
                 total_str = self._formatear_cantidad(self.last_total_results)

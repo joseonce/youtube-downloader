@@ -41,19 +41,14 @@ logger = logging.getLogger(__name__)
 
 def _get_ssl_context():
     """Retorna un contexto SSL compatible con entornos empaquetados (especialmente macOS .app)."""
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except Exception:
-        return ssl.create_default_context()
+    from config_manager import get_ssl_context
+    return get_ssl_context()
 
 
 def _urlopen(req, timeout=10):
     """Abre una petición HTTP(S) usando certificados CA empaquetados si están disponibles."""
-    try:
-        return urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context())
-    except TypeError:
-        return urllib.request.urlopen(req, timeout=timeout)
+    from config_manager import urlopen_with_ssl
+    return urlopen_with_ssl(req, timeout=timeout, urlopen_fn=urllib.request.urlopen)
 
 
 def _parse_views_number(views_val):
@@ -743,7 +738,7 @@ class YouTubeSearchMixin:
 
 
 
-    def buscar(self, query: str, max_results: int = 25, engine: str = 'ytsearch', search_type: str = 'video', start_index: int = 1, sort_by: str = None):
+    def buscar(self, query: str, max_results: int = 25, engine: str = 'ytsearch', search_type: str = 'video', start_index: int = 1, sort_by: str = None, exclude_ids=None, exclude_urls=None):
 
         """
 
@@ -801,13 +796,18 @@ class YouTubeSearchMixin:
 
 
         end_index = max(start_index, start_index + max_results - 1)
-
-
+        is_direct_url = query.startswith('http://') or query.startswith('https://')
+        excl_ids = set(exclude_ids) if exclude_ids else set()
+        excl_urls = set(exclude_urls) if exclude_urls else set()
+        # Al paginar búsquedas en YouTube, pedir margen adicional para compensar duplicados por cambio de ranking
+        fetch_extra = min(15, max_results) if (start_index > 1 and (excl_ids or excl_urls) and not is_direct_url and engine == 'ytsearch') else 0
+        fetch_end = end_index + fetch_extra
+        fetch_limit = max_results + fetch_extra
+        self.last_fetched_raw_count = None
 
         # Consultar en paralelo el total aproximado en YouTube (sin añadir latencia)
         est_holder = [None]
         est_thread = None
-        is_direct_url = query.startswith('http://') or query.startswith('https://')
         if start_index <= 1 and not is_direct_url and engine == 'ytsearch' and search_type in ('video', 'channel', 'playlist'):
             def _fetch_est():
                 est_holder[0] = self._obtener_total_busqueda_youtube(query, search_type=search_type)
@@ -815,6 +815,23 @@ class YouTubeSearchMixin:
             est_thread.start()
 
         def _finalizar_busqueda(resultados_proc, info_dict=None):
+            if excl_ids or excl_urls:
+                filtrados = []
+                consumidos = 0
+                for item in resultados_proc:
+                    consumidos += 1
+                    iid = item.get('id')
+                    iurl = item.get('url')
+                    if (iid and iid in excl_ids) or (iurl and iurl in excl_urls):
+                        continue
+                    filtrados.append(item)
+                    if len(filtrados) >= max_results:
+                        break
+                self.last_fetched_raw_count = consumidos
+                resultados_proc = filtrados
+            else:
+                self.last_fetched_raw_count = len(resultados_proc)
+
             if start_index <= 1:
                 if is_direct_url:
                     self.last_total_results = len(resultados_proc)
@@ -867,13 +884,13 @@ class YouTubeSearchMixin:
 
                     # Búsqueda estándar de vídeos por defecto en yt-dlp
 
-                    search_query = f"ytsearch{end_index}:{query}"
+                    search_query = f"ytsearch{fetch_end}:{query}"
 
             else:
 
                 search_prefix = engine if engine.endswith('search') else f"{engine}search"
 
-                search_query = f"{search_prefix}{end_index}:{query}"
+                search_query = f"{search_prefix}{fetch_end}:{query}"
 
 
 
@@ -909,7 +926,7 @@ class YouTubeSearchMixin:
 
                         "--ignore-no-formats-error",
 
-                        "--playlist-items", f"{start_index}-{end_index}"
+                        "--playlist-items", f"{start_index}-{fetch_end}"
 
                     ] + ext_args_cmd
 
@@ -925,7 +942,7 @@ class YouTubeSearchMixin:
 
                         errors='replace',
 
-                        timeout=90 if max_results > 100 else 35,
+                        timeout=90 if fetch_limit > 100 else 35,
 
                         env=get_clean_subprocess_env(),
 
@@ -951,7 +968,7 @@ class YouTubeSearchMixin:
 
                             entries,
 
-                            max_results=max_results,
+                            max_results=fetch_limit,
 
                             is_playlist_list=is_playlist_search,
 
@@ -991,7 +1008,7 @@ class YouTubeSearchMixin:
 
             'ignore_no_formats_error': True,
 
-            'playlist_items': f'{start_index}-{end_index}',
+            'playlist_items': f'{start_index}-{fetch_end}',
 
             'extractor_args': {
                 'youtube': {'player_client': ['android', 'ios', 'web']},
@@ -1026,7 +1043,7 @@ class YouTubeSearchMixin:
 
                     entries,
 
-                    max_results=max_results,
+                    max_results=fetch_limit,
 
                     is_playlist_list=is_playlist_search,
 

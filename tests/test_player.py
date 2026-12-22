@@ -1057,6 +1057,37 @@ def test_recuperacion_hls_y_ytdl_dinamico():
     print("  -> Recuperación HLS y ytdl dinámico validados con éxito.")
 
 
+def test_mpv_cache_readahead_en_creacion():
+    print("\n[15/15] Probando configuración de caché en segundo plano (readahead) en create_mpv_player...")
+    from unittest.mock import patch, MagicMock
+    import ui_mpv
+
+    captured = {}
+
+    class DummyMPV:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            self._props = {}
+        def __setitem__(self, k, v):
+            self._props[k] = v
+        def __getitem__(self, k):
+            return self._props.get(k)
+
+    fake_mod = MagicMock()
+    fake_mod.MPV = DummyMPV
+    with patch('ui_mpv.get_mpv_module', return_value=fake_mod), \
+         patch('ui_mpv.resolve_mpv_audio_device', return_value='auto'):
+        p = ui_mpv.create_mpv_player(wid=None, hwdec='auto', audio_device='', ytdl=False)
+        assert p is not None
+        assert captured.get('cache') == 'yes'
+        assert int(captured.get('demuxer_readahead_secs', 0)) >= 300
+        assert captured.get('demuxer_max_bytes') == '150MiB'
+        assert captured.get('demuxer_max_back_bytes') == '50MiB'
+        assert captured.get('cache_pause_initial') == 'no'
+        assert captured.get('force_seekable') == 'yes'
+    print("  -> Caché en segundo plano de MPV validada con éxito.")
+
+
 if __name__ == '__main__':
     test_video_player_continuous_logic()
     test_reproductor_shuffle_stop_y_atajos()
@@ -1072,4 +1103,5 @@ if __name__ == '__main__':
     test_normalizar_volumen_reproductor()
     test_reproduccion_flujo_dual_sin_formato_combinado()
     test_recuperacion_hls_y_ytdl_dinamico()
+    test_mpv_cache_readahead_en_creacion()
     print("\n[OK] Todas las pruebas de test_player.py pasaron satisfactoriamente.")

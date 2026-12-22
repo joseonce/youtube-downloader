@@ -1,5 +1,5 @@
 {
-  "version": "1.6.13",
+  "version": "1.6.14",
   "name": "Descargador de YouTube",
   "date": "2026-12-22",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
@@ -7,6 +7,9 @@
   "mac_arm64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-arm64.zip",
   "mac_x86_64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-x86_64.zip",
   "changelog": [
+    "v1.6.14: Corrección crítica de certificados SSL (certifi + /etc/ssl/cert.pem) en macOS empaquetado: resuelve la detección y descarga automática de nuevas versiones de la app y la actualización Nightly de yt-dlp sin errores CERTIFICATE_VERIFY_FAILED.",
+    "v1.6.14: Corrección de 'Siguientes resultados' en macOS con VoiceOver (reconstrucción limpia de tabla para evitar índices obsoletos como '16 de 26') y compensación de duplicados en búsquedas de YouTube para entregar siempre páginas completas de 25 en 25.",
+    "v1.6.14: Precarga continua en segundo plano del reproductor MPV (caché RAM de 150 MiB / 5 minutos hacia adelante y 50 MiB hacia atrás) para avanzar y retroceder con las flechas al instante y sin pausas.",
     "v1.6.13: Ordenación global sobre el catálogo completo en canales y listas de reproducción: precarga automática en memoria (hasta 1.500 elementos) para ordenar todos los resultados reales y paginar de 25 en 25 de forma instantánea manteniendo el orden activo.",
     "v1.6.13: Ordenación global por visitas en búsquedas de vídeos de YouTube (sp=CAMSAhAB) con restauración instantánea al orden original desde caché.",
     "v1.6.12: Ordenación accesible de resultados por criterio: Original, Por visitas y Por fecha (botones en la cabecera de la lista, menú Edición, menú contextual y atajos Ctrl+Shift+1/2/3 o Cmd+Shift+1/2/3 en macOS).",
