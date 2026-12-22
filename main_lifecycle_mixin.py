@@ -84,6 +84,12 @@ class MainLifecycleMixin:
         self.item_desc_ed = menu_edicion.Append(wx.ID_ANY, "Ver &descripción del elemento seleccionado...")
         self.item_canal_vids_ed = menu_edicion.Append(wx.ID_ANY, "&Mostrar vídeos del canal al que pertenece")
         self.item_canal_copy_ed = menu_edicion.Append(wx.ID_ANY, "Copiar &URL del canal al que pertenece")
+        menu_edicion.AppendSeparator()
+        menu_ordenar = wx.Menu()
+        self.item_orden_original = menu_ordenar.Append(1091, "Orden &original\tCtrl+Shift+1")
+        self.item_orden_visitas = menu_ordenar.Append(1092, "Por &visitas\tCtrl+Shift+2")
+        self.item_orden_fecha = menu_ordenar.Append(1093, "Por &fecha\tCtrl+Shift+3")
+        menu_edicion.AppendSubMenu(menu_ordenar, "O&rdenar resultados")
 
         # 3. Menú Reproducción
         self.menu_reproduccion = wx.Menu()
@@ -163,6 +169,9 @@ class MainLifecycleMixin:
         self.Bind(wx.EVT_MENU, lambda e: self.mostrar_descripcion(), self.item_desc_ed)
         self.Bind(wx.EVT_MENU, lambda e: self.mostrar_videos_del_canal_seleccionado(), self.item_canal_vids_ed)
         self.Bind(wx.EVT_MENU, lambda e: self.copiar_url_del_canal_seleccionado(), self.item_canal_copy_ed)
+        self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('original'), self.item_orden_original)
+        self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('views'), self.item_orden_visitas)
+        self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('date'), self.item_orden_fecha)
 
         # Eventos del menú Reproducción
         self.Bind(wx.EVT_MENU, self.on_previsualizar_video, self.item_previsualizar)
@@ -253,6 +262,8 @@ class MainLifecycleMixin:
             self.item_canal_vids_ed.Enable(hay_elementos)
         if hasattr(self, 'item_canal_copy_ed'):
             self.item_canal_copy_ed.Enable(hay_elementos)
+        if hasattr(self, '_actualizar_controles_orden'):
+            self._actualizar_controles_orden()
 
         # 4. Menú Reproducción
         if hasattr(self, 'item_previsualizar'):
@@ -428,10 +439,16 @@ class MainLifecycleMixin:
             (wx.ACCEL_SHIFT, wx.WXK_F1, 1031),
             (wx.ACCEL_NORMAL, wx.WXK_F2, 1030),
             (wx.ACCEL_NORMAL, wx.WXK_F8, 1070),
+            (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord('1'), 1091),
+            (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord('2'), 1092),
+            (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord('3'), 1093),
         ])
         self.SetAcceleratorTable(accel_tbl)
         self.Bind(wx.EVT_MENU, self.anunciar_porcentaje_descarga, id=1070)
         self.Bind(wx.EVT_MENU, self.retroceder_nivel_o_limpiar, id=1090)
+        self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('original'), id=1091)
+        self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('views'), id=1092)
+        self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('date'), id=1093)
         self.Bind(wx.EVT_MENU, self.on_btn_siguientes, id=1008)
         self.Bind(wx.EVT_MENU, self.on_previsualizar_video, id=wx.ID_PREVIEW)
         self.Bind(wx.EVT_MENU, self.on_btn_descargar, id=1001)

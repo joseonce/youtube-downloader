@@ -8,6 +8,8 @@ Proporciona YouTubeSearchMixin para desacoplar las consultas del motor de descar
 
 
 
+from datetime import datetime, timezone
+
 import difflib
 
 import json
@@ -52,6 +54,41 @@ def _urlopen(req, timeout=10):
         return urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context())
     except TypeError:
         return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _parse_views_number(views_val):
+    """Convierte un valor o cadena de visitas/reproducciones (ej. '1,2 M', '450K', '12.345') a entero o None."""
+    if views_val is None or views_val == '':
+        return None
+    if isinstance(views_val, (int, float)):
+        v = int(views_val)
+        return v if v >= 0 else None
+    s = str(views_val).strip()
+    if not s or s == '--':
+        return None
+    m = re.search(r'(\d[\d.,\s]*)\s*([kKmMbBgG]|mil|mill(?:ones|ón)?)?', s, re.IGNORECASE)
+    if not m:
+        return None
+    num_raw = m.group(1).replace('\xa0', '').replace(' ', '')
+    suf = (m.group(2) or '').lower()
+    mult = 1
+    if suf in ('k', 'mil'):
+        mult = 1_000
+    elif suf in ('m', 'mill', 'millon', 'millón', 'millones'):
+        mult = 1_000_000
+    elif suf in ('b', 'g'):
+        mult = 1_000_000_000
+    try:
+        if mult > 1:
+            num_norm = num_raw.replace(',', '.')
+            if num_norm.count('.') > 1:
+                parts = num_norm.split('.')
+                num_norm = ''.join(parts[:-1]) + '.' + parts[-1]
+            return int(float(num_norm) * mult)
+        digits = re.sub(r'[^\d]', '', num_raw)
+        return int(digits) if digits else None
+    except Exception:
+        return None
 
 
 
@@ -457,10 +494,28 @@ class YouTubeSearchMixin:
             if art_val:
                 art_val = re.sub(r'\s*-\s*(Topic|Tema)$', '', str(art_val)).strip()
 
-            year_val = entry.get('release_year') or entry.get('year') or (str(entry.get('upload_date'))[:4] if entry.get('upload_date') and len(str(entry.get('upload_date'))) >= 4 else '')
+            ts_val = entry.get('timestamp') or entry.get('release_timestamp')
+            try:
+                ts_val = int(ts_val) if ts_val is not None else None
+            except Exception:
+                ts_val = None
+            upload_date_val = str(entry.get('upload_date') or entry.get('release_date') or '').strip()
+            if not upload_date_val and ts_val:
+                try:
+                    upload_date_val = datetime.fromtimestamp(ts_val, timezone.utc).strftime('%Y%m%d')
+                except Exception:
+                    upload_date_val = ''
+            if not ts_val and upload_date_val and len(upload_date_val) >= 8 and upload_date_val[:8].isdigit():
+                try:
+                    ts_val = int(datetime(int(upload_date_val[:4]), int(upload_date_val[4:6]), int(upload_date_val[6:8]), tzinfo=timezone.utc).timestamp())
+                except Exception:
+                    ts_val = None
+
+            year_val = entry.get('release_year') or entry.get('year') or (upload_date_val[:4] if len(upload_date_val) >= 4 else '')
 
             resultados.append({
                 'index': idx,
+                'orig_index': idx,
                 'id': item_id or str(idx),
                 'title': titulo,
                 'channel': canal,
@@ -469,6 +524,8 @@ class YouTubeSearchMixin:
                 'duration': duracion_str,
                 'views': views_str,
                 'view_count': vc,
+                'timestamp': ts_val,
+                'upload_date': upload_date_val,
                 'url': url,
                 'description': entry.get('description') or '',
                 'is_playlist': (tipo_item == 'playlist'),
@@ -827,7 +884,9 @@ class YouTubeSearchMixin:
 
                     ext_arg = get_ytdlp_extractor_args()
 
-                    ext_args_cmd = ["--extractor-args", ext_arg] if ext_arg else []
+                    ext_args_cmd = ["--extractor-args", "youtubetab:approximate_date"]
+                    if ext_arg:
+                        ext_args_cmd += ["--extractor-args", ext_arg]
 
                     cmd = [
 
@@ -929,7 +988,10 @@ class YouTubeSearchMixin:
 
             'playlist_items': f'{start_index}-{end_index}',
 
-            'extractor_args': {'youtube': {'player_client': ['android', 'ios', 'web']}}
+            'extractor_args': {
+                'youtube': {'player_client': ['android', 'ios', 'web']},
+                'youtubetab': {'approximate_date': ['']},
+            }
 
         }
 
@@ -1251,8 +1313,17 @@ class YouTubeSearchMixin:
                     except Exception:
                         pass
 
+                vc_ym = _parse_views_number(views_str)
+                ts_ym = None
+                if year_str and year_str.isdigit():
+                    try:
+                        ts_ym = int(datetime(int(year_str), 1, 1, tzinfo=timezone.utc).timestamp())
+                    except Exception:
+                        ts_ym = None
+
                 resultados.append({
                     'index': idx,
+                    'orig_index': idx,
                     'id': video_id,
                     'title': titulo,
                     'channel': artista or 'YouTube Music',
@@ -1260,7 +1331,9 @@ class YouTubeSearchMixin:
                     'duration_seconds': dur_secs,
                     'duration': duracion_str,
                     'views': views_str,
-                    'view_count': 0,
+                    'view_count': vc_ym if vc_ym is not None else 0,
+                    'timestamp': ts_ym,
+                    'upload_date': f"{year_str}0101" if (year_str and year_str.isdigit()) else '',
                     'url': f"https://music.youtube.com/watch?v={video_id}",
                     'description': f"Artista: {artista}\nÁlbum: {album}",
                     'is_playlist': False,
@@ -1485,8 +1558,17 @@ class YouTubeSearchMixin:
 
                 track_num = item.get('index', {}).get('runs', [{}])[0].get('text', str(idx))
 
+                vc_alb = _parse_views_number(views_str)
+                ts_alb = None
+                if year_album and str(year_album).isdigit():
+                    try:
+                        ts_alb = int(datetime(int(year_album), 1, 1, tzinfo=timezone.utc).timestamp())
+                    except Exception:
+                        ts_alb = None
+
                 resultados.append({
                     'index': idx,
+                    'orig_index': idx,
                     'track_number': track_num,
                     'id': video_id,
                     'title': titulo,
@@ -1495,7 +1577,9 @@ class YouTubeSearchMixin:
                     'duration_seconds': dur_secs,
                     'duration': duracion_str,
                     'views': views_str,
-                    'view_count': 0,
+                    'view_count': vc_alb if vc_alb is not None else 0,
+                    'timestamp': ts_alb,
+                    'upload_date': f"{year_album}0101" if (year_album and str(year_album).isdigit()) else '',
                     'url': f"https://music.youtube.com/watch?v={video_id}",
                     'description': f"Artista: {artista_track}\nÁlbum: {nombre_album}",
                     'is_playlist': False,
@@ -1874,7 +1958,9 @@ class YouTubeSearchMixin:
 
                     ext_arg = get_ytdlp_extractor_args()
 
-                    ext_args_cmd = ["--extractor-args", ext_arg] if ext_arg else []
+                    ext_args_cmd = ["--extractor-args", "youtubetab:approximate_date"]
+                    if ext_arg:
+                        ext_args_cmd += ["--extractor-args", ext_arg]
 
                     cmd = [
 
@@ -1988,11 +2074,13 @@ class YouTubeSearchMixin:
 
             'playlist_items': f'{start_index}-{end_index}',
 
+            'extractor_args': {'youtubetab': {'approximate_date': ['']}},
+
         }
 
         if get_ytdlp_clients_list():
 
-            ydl_opts['extractor_args'] = {'youtube': {'player_client': get_ytdlp_clients_list()}}
+            ydl_opts['extractor_args']['youtube'] = {'player_client': get_ytdlp_clients_list()}
 
 
 

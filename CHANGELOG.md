@@ -4,6 +4,16 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.12] - 2026-12-22
+
+### Añadido
+- **Ordenación de resultados (Original, Por visitas y Por fecha)**:
+  - Nuevos controles de ordenación accesibles en la cabecera de la lista de resultados (*Original*, *Por visitas* y *Por fecha*), en el menú *Edición -> Ordenar resultados*, en el menú contextual de la lista, al pulsar la columna *Visitas* y mediante los atajos `Ctrl+Shift+1` / `2` / `3` (`Cmd+Shift+1` / `2` / `3` en macOS).
+  - **Inversión en doble pulsación**: al pulsar dos veces el mismo criterio se invierte el sentido de ordenación (Original / Invertido, Mayor a menor / Menor a mayor visitas, Más recientes / Más antiguos), anunciando el nuevo orden al lector de pantalla y preservando los elementos marcados.
+  - Extracción automática de fechas de publicación (`youtubetab:approximate_date`) en búsquedas, canales y listas de reproducción, y parseo numérico de visualizaciones en YouTube Music.
+
+---
+
 ## [1.6.11] - 2026-12-22
 
 ### Corregido y Mejorado

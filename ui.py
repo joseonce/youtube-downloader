@@ -169,6 +169,8 @@ class MainFrame(
         self.next_start_index = 1
         self.last_total_results = None
         self.last_has_more_results = None
+        self.sort_criterion = 'original'
+        self.sort_descending = False
         self.is_searching = False
         self.is_showing_favorites = False
         self.is_showing_fav_lists = False
@@ -252,8 +254,34 @@ class MainFrame(
         box_results = wx.StaticBox(panel, label="2. Resultados encontrados")
         sizer_results = wx.StaticBoxSizer(box_results, wx.VERTICAL)
 
+        row_results_header = wx.BoxSizer(wx.HORIZONTAL)
         self.lbl_results_info = wx.StaticText(box_results, label="&Lista de resultados (Usa Espacio para marcar vídeos):")
-        sizer_results.Add(self.lbl_results_info, 0, wx.LEFT | wx.TOP, 4)
+        row_results_header.Add(self.lbl_results_info, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+
+        mod_sort = "Cmd+Shift" if sys.platform == 'darwin' else "Ctrl+Shift"
+        lbl_orden = wx.StaticText(box_results, label="Ordenar:")
+        row_results_header.Add(lbl_orden, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+
+        self.btn_orden_original = wx.Button(box_results, label="Original", style=wx.BU_EXACTFIT)
+        self.btn_orden_original.SetToolTip(f"Orden original. Pulsa dos veces para invertir ({mod_sort}+1)")
+        self.btn_orden_original.Enable(False)
+        self.btn_orden_original.Bind(wx.EVT_BUTTON, lambda e: self.ordenar_resultados('original'))
+        row_results_header.Add(self.btn_orden_original, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+
+        self.btn_orden_visitas = wx.Button(box_results, label="Por visitas", style=wx.BU_EXACTFIT)
+        self.btn_orden_visitas.SetToolTip(f"Ordenar por número de visitas. Pulsa dos veces para invertir ({mod_sort}+2)")
+        self.btn_orden_visitas.Enable(False)
+        self.btn_orden_visitas.Bind(wx.EVT_BUTTON, lambda e: self.ordenar_resultados('views'))
+        row_results_header.Add(self.btn_orden_visitas, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+
+        self.btn_orden_fecha = wx.Button(box_results, label="Por fecha", style=wx.BU_EXACTFIT)
+        self.btn_orden_fecha.SetToolTip(f"Ordenar por fecha de publicación. Pulsa dos veces para invertir ({mod_sort}+3)")
+        self.btn_orden_fecha.Enable(False)
+        self.btn_orden_fecha.Bind(wx.EVT_BUTTON, lambda e: self.ordenar_resultados('date'))
+        row_results_header.Add(self.btn_orden_fecha, 0, wx.ALIGN_CENTER_VERTICAL)
+
+        self.row_results_header = row_results_header
+        sizer_results.Add(row_results_header, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 4)
 
         # Lista en modo reporte limpia y completamente accesible para lectores de pantalla
         self.lista_resultados = wx.ListCtrl(
@@ -273,6 +301,7 @@ class MainFrame(
         self.lista_resultados.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self.on_left_dclick)
         self.lista_resultados.Bind(wx.EVT_CONTEXT_MENU, self.on_context_menu)
         self.lista_resultados.Bind(wx.EVT_KEY_DOWN, self.on_lista_key_down)
+        self.lista_resultados.Bind(wx.EVT_LIST_COL_CLICK, self.on_lista_col_click)
 
         sizer_results.Add(self.lista_resultados, 1, wx.EXPAND | wx.ALL, 4)
         main_sizer.Add(sizer_results, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)

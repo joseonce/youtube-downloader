@@ -436,6 +436,8 @@ class ShortcutsDialog(wx.Dialog):
 
             "• Ctrl + A: Seleccionar todos los elementos\n"
 
+            "• Ctrl + Shift + 1 / 2 / 3: Ordenar resultados (Original / Por visitas / Por fecha; pulsar dos veces invierte el orden)\n"
+
             "• Ctrl + P: Reproducir selección (o elemento actual)\n"
 
             "• Ctrl + L: Reproducir toda la lista de resultados de forma continua\n"

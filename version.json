@@ -1,5 +1,5 @@
 {
-  "version": "1.6.11",
+  "version": "1.6.12",
   "name": "Descargador de YouTube",
   "date": "2026-12-22",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
@@ -7,6 +7,9 @@
   "mac_arm64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-arm64.zip",
   "mac_x86_64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-x86_64.zip",
   "changelog": [
+    "v1.6.12: Ordenación accesible de resultados por criterio: Original, Por visitas y Por fecha (botones en la cabecera de la lista, menú Edición, menú contextual y atajos Ctrl+Shift+1/2/3 o Cmd+Shift+1/2/3 en macOS).",
+    "v1.6.12: Inversión automática del sentido de ordenación al pulsar dos veces el mismo criterio (mayor/menor visitas, más recientes/más antiguos, original/invertido), conservando marcas de selección.",
+    "v1.6.12: Extracción directa de fechas aproximadas de publicación (youtubetab:approximate_date) en búsquedas, canales y listas de reproducción para ordenar por fecha al instante.",
     "v1.6.11: Corrección de 'Siguientes resultados' en macOS: botón siempre visible con recálculo correcto del layout, atajos fiables (Option+S, Cmd+Shift+N y F3), repintado de lista en Cocoa y certificados SSL (certifi) empaquetados para Innertube.",
     "v1.6.11: Conteo real de resultados y rango mostrado en Windows y macOS: al buscar o listar vídeos de un canal o lista de reproducción ahora indica 'Encontrados X resultados, mostrando del 1 al 25' (y del 1 al 50, etc. al paginar) en lugar de mostrar solo el límite configurado.",
     "v1.6.10: Corrección crítica en macOS (Apple Silicon arm64 M1/M2/M3 e Intel x86_64) que impedía ejecutar descargas con error 'Failed to allocate PyConfig structure! Unsupported python version?'.",

@@ -1674,6 +1674,98 @@ def test_atajos_siguientes_resultados_macos_y_windows():
     print("  -> Atajos multiplataforma para 'Siguientes resultados' validados con éxito.")
 
 
+def test_ordenacion_resultados_y_doble_pulsacion():
+    print("\n[20/20] Probando ordenación (original, por visitas, por fecha) e inversión al pulsar dos veces...")
+    import wx
+    from unittest.mock import patch
+    import ui
+
+    app = wx.App.Get() or wx.App(False)
+    frame = ui.MainFrame()
+
+    # Al iniciar sin resultados, los botones de ordenación deben estar deshabilitados
+    assert frame.btn_orden_original.IsEnabled() is False
+    assert frame.btn_orden_visitas.IsEnabled() is False
+    assert frame.btn_orden_fecha.IsEnabled() is False
+
+    items = [
+        {'index': 1, 'id': 'a', 'title': 'Video A', 'channel': 'C1', 'duration': '02:00', 'duration_seconds': 120,
+         'views': '500K visitas', 'view_count': 500_000, 'timestamp': 1700000000, 'upload_date': '20231114',
+         'url': 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'is_playlist': False, 'is_channel': False, 'selected': True},
+        {'index': 2, 'id': 'b', 'title': 'Video B', 'channel': 'C2', 'duration': '03:00', 'duration_seconds': 180,
+         'views': '2M visitas', 'view_count': 2_000_000, 'timestamp': 1600000000, 'upload_date': '20200913',
+         'url': 'https://www.youtube.com/watch?v=bbbbbbbbbbb', 'is_playlist': False, 'is_channel': False, 'selected': False},
+        {'index': 3, 'id': 'c', 'title': 'Video C', 'channel': 'C3', 'duration': '04:00', 'duration_seconds': 240,
+         'views': '100K visitas', 'view_count': 100_000, 'timestamp': 1750000000, 'upload_date': '20250615',
+         'url': 'https://www.youtube.com/watch?v=ccccccccccc', 'is_playlist': False, 'is_channel': False, 'selected': False},
+        {'index': 4, 'id': 'd', 'title': 'Video D (sin datos)', 'channel': 'C4', 'duration': '01:00', 'duration_seconds': 60,
+         'views': '--', 'view_count': None, 'timestamp': None, 'upload_date': '',
+         'url': 'https://www.youtube.com/watch?v=ddddddddddd', 'is_playlist': False, 'is_channel': False, 'selected': False},
+    ]
+
+    anuncios = []
+    with patch('ui.accessibility.speak', side_effect=lambda m, **kw: anuncios.append(m)):
+        frame._on_search_completed(list(items), "Demo", append=False, total_resultados=4)
+        assert frame.btn_orden_original.IsEnabled() is True
+        assert frame.btn_orden_visitas.IsEnabled() is True
+        assert frame.btn_orden_fecha.IsEnabled() is True
+        assert [r['id'] for r in frame.resultados] == ['a', 'b', 'c', 'd']
+
+        # 1. Por visitas (1ª pulsación: mayor a menor; sin datos al final)
+        frame.ordenar_resultados('views')
+        assert [r['id'] for r in frame.resultados] == ['b', 'a', 'c', 'd']
+        assert "mayor a menor" in anuncios[-1].lower()
+        # Preserva marca de selección en Video A (ahora en fila 1)
+        assert frame.resultados[1]['selected'] is True
+        assert frame.lista_resultados.GetItemText(1, 0).startswith("Marcado - Video A")
+
+        # 2. Por visitas (2ª pulsación: invierte a menor a mayor; sin datos al final)
+        frame.ordenar_resultados('views')
+        assert [r['id'] for r in frame.resultados] == ['c', 'a', 'b', 'd']
+        assert "menor a mayor" in anuncios[-1].lower()
+
+        # 3. Por fecha (1ª pulsación: más recientes primero; sin datos al final)
+        frame.ordenar_resultados('date')
+        assert [r['id'] for r in frame.resultados] == ['c', 'a', 'b', 'd']
+        assert "más recientes" in anuncios[-1].lower()
+
+        # 4. Por fecha (2ª pulsación: invierte a más antiguos primero; sin datos al final)
+        frame.ordenar_resultados('date')
+        assert [r['id'] for r in frame.resultados] == ['b', 'a', 'c', 'd']
+        assert "más antiguos" in anuncios[-1].lower()
+
+        # 5. Original (1ª pulsación: restaura orden original)
+        frame.ordenar_resultados('original')
+        assert [r['id'] for r in frame.resultados] == ['a', 'b', 'c', 'd']
+        assert "restaurado" in anuncios[-1].lower()
+
+        # 6. Original (2ª pulsación: invierte el orden original)
+        frame.ordenar_resultados('original')
+        assert [r['id'] for r in frame.resultados] == ['d', 'c', 'b', 'a']
+        assert "invertido" in anuncios[-1].lower()
+
+        # 7. Atajos Ctrl+Shift+1 / 2 / 3 en on_char_hook
+        class MockEvt:
+            def __init__(self, kc, mod):
+                self._kc, self._mod = kc, mod
+            def GetKeyCode(self): return self._kc
+            def GetModifiers(self): return self._mod
+            def GetUnicodeKey(self): return self._kc
+            def GetRawKeyCode(self): return 0
+            def Skip(self): pass
+
+        frame.on_char_hook(MockEvt(ord('2'), wx.MOD_CONTROL | wx.MOD_SHIFT))
+        assert [r['id'] for r in frame.resultados] == ['b', 'a', 'c', 'd']
+        frame.on_char_hook(MockEvt(ord('2'), wx.MOD_CONTROL | wx.MOD_SHIFT))
+        assert [r['id'] for r in frame.resultados] == ['c', 'a', 'b', 'd']
+        frame.on_char_hook(MockEvt(ord('1'), wx.MOD_CONTROL | wx.MOD_SHIFT))
+        assert [r['id'] for r in frame.resultados] == ['a', 'b', 'c', 'd']
+
+    frame._is_shutting_down = True
+    frame.Destroy()
+    print("  -> Ordenación por original, visitas y fecha con inversión en doble pulsación validada con éxito.")
+
+
 if __name__ == '__main__':
     test_gui_init_and_selection()
     test_config_persistence_and_paths()
@@ -1694,6 +1786,7 @@ if __name__ == '__main__':
     test_carpeta_descarga_youtube_music_en_opciones()
     test_total_resultados_rango_y_paginacion_ui()
     test_atajos_siguientes_resultados_macos_y_windows()
+    test_ordenacion_resultados_y_doble_pulsacion()
     print("\n[OK] Todas las pruebas de test_ui.py pasaron satisfactoriamente.")
     import os
     os._exit(0)

@@ -328,6 +328,19 @@ class MainListEventsMixin:
 
             return
 
+        cmd_shift = getattr(wx, 'MOD_CMD', wx.MOD_CONTROL) | wx.MOD_SHIFT
+        ctrl_shift = wx.MOD_CONTROL | wx.MOD_SHIFT
+        if modifiers in (ctrl_shift, cmd_shift):
+            if keycode in (ord('1'), ord('!')):
+                self.ordenar_resultados('original')
+                return
+            elif keycode in (ord('2'), ord('"'), ord('@')):
+                self.ordenar_resultados('views')
+                return
+            elif keycode in (ord('3'), ord('#'), ord('·')):
+                self.ordenar_resultados('date')
+                return
+
 
 
         if focus == self.lista_resultados:
@@ -420,6 +433,15 @@ class MainListEventsMixin:
 
 
 
+    def on_lista_col_click(self, event):
+        """Permite ordenar al pulsar sobre la cabecera de columna 'Visitas'."""
+        col = event.GetColumn()
+        col_obj = self.lista_resultados.GetColumn(col) if (hasattr(self, 'lista_resultados') and col >= 0 and col < self.lista_resultados.GetColumnCount()) else None
+        col_txt = (col_obj.GetText() if col_obj else '').strip().lower()
+        if 'visita' in col_txt:
+            self.ordenar_resultados('views')
+        event.Skip()
+
     def on_lista_key_down(self, event):
 
         keycode = event.GetKeyCode()
@@ -433,6 +455,19 @@ class MainListEventsMixin:
             self.on_btn_siguientes(None)
 
             return
+
+        cmd_shift = getattr(wx, 'MOD_CMD', wx.MOD_CONTROL) | wx.MOD_SHIFT
+        ctrl_shift = wx.MOD_CONTROL | wx.MOD_SHIFT
+        if modifiers in (ctrl_shift, cmd_shift):
+            if keycode in (ord('1'), ord('!')):
+                self.ordenar_resultados('original')
+                return
+            elif keycode in (ord('2'), ord('"'), ord('@')):
+                self.ordenar_resultados('views')
+                return
+            elif keycode in (ord('3'), ord('#'), ord('·')):
+                self.ordenar_resultados('date')
+                return
 
         elif keycode in (wx.WXK_DELETE, wx.WXK_NUMPAD_DELETE):
 
@@ -1090,6 +1125,24 @@ class MainListEventsMixin:
         self.Bind(wx.EVT_MENU, lambda e: self.deseleccionar_todos(), item_desel_all)
 
         self.Bind(wx.EVT_MENU, lambda e: self.invertir_seleccion(), item_inv_sel)
+
+        if hay_multiples:
+            menu.AppendSeparator()
+            menu_ord = wx.Menu()
+            cur_crit = getattr(self, 'sort_criterion', 'original')
+            cur_desc = getattr(self, 'sort_descending', False)
+
+            lbl_orig = "Orden &original" + (" (Invertido)" if cur_crit == 'original' and cur_desc else (" (Actual)" if cur_crit == 'original' else ""))
+            lbl_vis = "Por &visitas" + ((" (Mayor a menor)" if cur_desc else " (Menor a mayor)") if cur_crit == 'views' else "")
+            lbl_fec = "Por &fecha" + ((" (Más recientes)" if cur_desc else " (Más antiguos)") if cur_crit == 'date' else "")
+
+            it_ord_orig = menu_ord.Append(wx.ID_ANY, f"{lbl_orig}\tCtrl+Shift+1")
+            it_ord_vis = menu_ord.Append(wx.ID_ANY, f"{lbl_vis}\tCtrl+Shift+2")
+            it_ord_fec = menu_ord.Append(wx.ID_ANY, f"{lbl_fec}\tCtrl+Shift+3")
+            menu.AppendSubMenu(menu_ord, "O&rdenar resultados")
+            self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('original'), it_ord_orig)
+            self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('views'), it_ord_vis)
+            self.Bind(wx.EVT_MENU, lambda e: self.ordenar_resultados('date'), it_ord_fec)
 
 
 

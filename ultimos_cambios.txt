@@ -1,4 +1,19 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.12)
+Fecha: 22 de Diciembre de 2026
+========================================================================
+
+NOVEDADES EN LA VERSIÓN 1.6.12:
+
+1. Ordenación de Resultados (Original, Por Visitas y Por Fecha):
+   - Ahora es posible ordenar los resultados por orden Original, Por visitas
+     o Por fecha desde los botones sobre la lista, el menú Edición, el menú
+     contextual o los atajos Ctrl+Shift+1/2/3 (Cmd+Shift+1/2/3 en macOS).
+   - Al pulsar dos veces el mismo criterio se invierte el orden (mayor/menor
+     visitas, más recientes/antiguos u original/invertido), anunciando el
+     cambio de forma accesible y manteniendo las marcas de selección.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.11)
 Fecha: 22 de Diciembre de 2026
 ========================================================================

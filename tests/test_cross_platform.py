@@ -230,3 +230,26 @@ def test_downloader_total_results_extraction():
     dl.last_total_results = None
     dl._actualizar_total_flat_url({'playlist_count': 158}, [{}] * 25, 'https://www.youtube.com/playlist?list=PL123', 25, 1, False)
     assert dl.last_total_results == 158
+
+
+def test_parse_views_number_and_timestamp_processing():
+    from downloader import YouTubeDownloader
+    from downloader_search import _parse_views_number
+
+    assert _parse_views_number(1500) == 1500
+    assert _parse_views_number("1,2 M de reproducciones") == 1_200_000
+    assert _parse_views_number("450K visitas") == 450_000
+    assert _parse_views_number("12.345 visualizaciones") == 12_345
+    assert _parse_views_number("--") is None
+
+    dl = YouTubeDownloader()
+    res = dl._procesar_entries([
+        {'id': 'vid1', 'title': 'T1', 'uploader': 'Ch', 'duration': 60, 'view_count': 5000, 'timestamp': 1700000000},
+        {'id': 'vid2', 'title': 'T2', 'uploader': 'Ch', 'duration': 90, 'view_count': 9000, 'upload_date': '20240501'},
+    ])
+    assert res[0]['timestamp'] == 1700000000
+    assert res[0]['upload_date'] == '20231114'
+    assert res[0]['orig_index'] == 1
+    assert res[1]['upload_date'] == '20240501'
+    assert isinstance(res[1]['timestamp'], int) and res[1]['timestamp'] > 1700000000
+    assert res[1]['orig_index'] == 2

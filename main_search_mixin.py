@@ -2,6 +2,7 @@
 Mixin de búsqueda y navegación para MainFrame.
 """
 
+from datetime import datetime, timezone
 import os
 import re
 import sys
@@ -14,6 +15,7 @@ import sound_manager
 from config_manager import cargar_configuracion, get_docs_dir
 from media_utils import identificar_tipo_url, formatear_visitas
 from downloader import YouTubeDownloader
+from downloader_search import _parse_views_number
 
 
 class MainSearchMixin:
@@ -39,6 +41,183 @@ class MainSearchMixin:
                 self.lista_resultados.Update()
         except Exception:
             pass
+
+    def _asegurar_orig_order(self):
+        """Garantiza que cada elemento de self.resultados conserve su índice original de llegada."""
+        if not hasattr(self, 'resultados') or not self.resultados:
+            return
+        max_existing = -1
+        for r in self.resultados:
+            val = r.get('_orig_order')
+            if isinstance(val, int) and val > max_existing:
+                max_existing = val
+        next_ord = max_existing + 1
+        for idx, r in enumerate(self.resultados):
+            if not isinstance(r.get('_orig_order'), int):
+                orig = r.get('orig_index')
+                if isinstance(orig, int) and orig > max_existing:
+                    r['_orig_order'] = orig
+                    max_existing = orig
+                    next_ord = orig + 1
+                else:
+                    r['_orig_order'] = next_ord
+                    next_ord += 1
+
+    @staticmethod
+    def _clave_visitas_item(item):
+        """Extrae el valor numérico de visitas de un elemento o None si no está disponible."""
+        vc = item.get('view_count')
+        if isinstance(vc, (int, float)) and vc > 0:
+            return int(vc)
+        parsed = _parse_views_number(item.get('views'))
+        if parsed is not None and parsed > 0:
+            return parsed
+        if isinstance(vc, (int, float)) and vc == 0 and str(item.get('views', '')).strip() not in ('', '--'):
+            return 0
+        return None
+
+    @staticmethod
+    def _clave_fecha_item(item):
+        """Extrae la marca temporal numérica (timestamp UTC) de un elemento o None si no está disponible."""
+        ts = item.get('timestamp') or item.get('release_timestamp')
+        if isinstance(ts, (int, float)) and ts > 0:
+            return float(ts)
+        ud = str(item.get('upload_date') or item.get('release_date') or '').strip()
+        if len(ud) >= 8 and ud[:8].isdigit():
+            try:
+                return float(datetime(int(ud[:4]), int(ud[4:6]), int(ud[6:8]), tzinfo=timezone.utc).timestamp())
+            except Exception:
+                pass
+        yr = str(item.get('year') or '').strip()
+        if len(yr) == 4 and yr.isdigit():
+            try:
+                return float(datetime(int(yr), 1, 1, tzinfo=timezone.utc).timestamp())
+            except Exception:
+                pass
+        return None
+
+    def _actualizar_controles_orden(self):
+        """Actualiza estado habilitado y etiquetas de los botones y menús de ordenación."""
+        num_items = len(self.resultados) if hasattr(self, 'resultados') and self.resultados else 0
+        hay_multiples = (num_items > 1)
+        crit = getattr(self, 'sort_criterion', 'original')
+        desc = getattr(self, 'sort_descending', False)
+
+        btn_map = [
+            ('btn_orden_original', 'original', 'Original'),
+            ('btn_orden_visitas', 'views', 'Por visitas'),
+            ('btn_orden_fecha', 'date', 'Por fecha'),
+        ]
+        for attr, key, base_lbl in btn_map:
+            btn = getattr(self, attr, None)
+            if btn:
+                btn.Enable(hay_multiples)
+                if hay_multiples and crit == key:
+                    arrow = " ↓" if desc else " ↑"
+                    btn.SetLabel(f"{base_lbl}{arrow}")
+                else:
+                    btn.SetLabel(base_lbl)
+                if hasattr(btn, 'InvalidateBestSize'):
+                    btn.InvalidateBestSize()
+
+        menu_map = [
+            ('item_orden_original', 'original', "Orden &original", "Ctrl+Shift+1"),
+            ('item_orden_visitas', 'views', "Por &visitas", "Ctrl+Shift+2"),
+            ('item_orden_fecha', 'date', "Por &fecha", "Ctrl+Shift+3"),
+        ]
+        for attr, key, base_lbl, accel in menu_map:
+            it = getattr(self, attr, None)
+            if it:
+                it.Enable(hay_multiples)
+                if crit == key:
+                    if key == 'original':
+                        suf = " (Invertido)" if desc else " (Actual)"
+                    elif key == 'views':
+                        suf = " (Mayor a menor)" if desc else " (Menor a mayor)"
+                    else:
+                        suf = " (Más recientes)" if desc else " (Más antiguos)"
+                    it.SetItemLabel(f"{base_lbl}{suf}\t{accel}")
+                else:
+                    it.SetItemLabel(f"{base_lbl}\t{accel}")
+
+        try:
+            if hasattr(self, 'row_results_header') and self.row_results_header:
+                self.row_results_header.Layout()
+            if hasattr(self, 'panel') and self.panel:
+                self.panel.Layout()
+        except Exception:
+            pass
+
+    def ordenar_resultados(self, criterio: str, event=None):
+        """
+        Ordena la lista de resultados actual según el criterio indicado:
+        - 'original': orden original de llegada (pulsar dos veces invierte el orden).
+        - 'views': por número de visitas (mayor a menor; pulsar dos veces invierte a menor a mayor).
+        - 'date': por fecha de publicación (más recientes primero; pulsar dos veces invierte a más antiguos).
+        """
+        if criterio not in ('original', 'views', 'date'):
+            return
+        if not hasattr(self, 'resultados') or len(self.resultados) <= 1:
+            accessibility.speak("No hay suficientes resultados para ordenar.")
+            return
+
+        self._asegurar_orig_order()
+
+        cur_crit = getattr(self, 'sort_criterion', 'original')
+        cur_desc = getattr(self, 'sort_descending', False)
+        if criterio == cur_crit:
+            self.sort_descending = not cur_desc
+        else:
+            self.sort_criterion = criterio
+            self.sort_descending = (False if criterio == 'original' else True)
+
+        desc = self.sort_descending
+
+        if criterio == 'original':
+            self.resultados.sort(key=lambda r: r.get('_orig_order', 0), reverse=desc)
+            anuncio = "Orden original invertido." if desc else "Orden original restaurado."
+        elif criterio == 'views':
+            con_valor = [r for r in self.resultados if self._clave_visitas_item(r) is not None]
+            sin_valor = [r for r in self.resultados if self._clave_visitas_item(r) is None]
+            con_valor.sort(key=lambda r: (self._clave_visitas_item(r), -r.get('_orig_order', 0) if desc else r.get('_orig_order', 0)), reverse=desc)
+            sin_valor.sort(key=lambda r: r.get('_orig_order', 0))
+            self.resultados = con_valor + sin_valor
+            anuncio = "Ordenado por visitas, de mayor a menor." if desc else "Ordenado por visitas, de menor a mayor."
+        else:
+            con_valor = [r for r in self.resultados if self._clave_fecha_item(r) is not None]
+            sin_valor = [r for r in self.resultados if self._clave_fecha_item(r) is None]
+            con_valor.sort(key=lambda r: (self._clave_fecha_item(r), -r.get('_orig_order', 0) if desc else r.get('_orig_order', 0)), reverse=desc)
+            sin_valor.sort(key=lambda r: r.get('_orig_order', 0))
+            self.resultados = con_valor + sin_valor
+            anuncio = "Ordenado por fecha, más recientes primero." if desc else "Ordenado por fecha, más antiguos primero."
+
+        is_fav = getattr(self, 'is_showing_favorites', False) and not getattr(self, 'is_showing_fav_lists', False)
+        col1_obj = self.lista_resultados.GetColumn(1) if self.lista_resultados.GetColumnCount() > 1 else None
+        col1_header = col1_obj.GetText() if col1_obj else ""
+        es_musica = (col1_header == "Artista")
+        es_mixto = (col1_header == "Canal / Artista")
+
+        self.lista_resultados.DeleteAllItems()
+        for idx, r in enumerate(self.resultados, 1):
+            r['index'] = idx
+            titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=is_fav)
+            item_row = self.lista_resultados.InsertItem(self.lista_resultados.GetItemCount(), titulo_text, img_idx)
+            col1, col2, col3 = self._obtener_textos_columnas_item(r, modo_musica=es_musica, modo_favoritos_mixto=es_mixto)
+            self.lista_resultados.SetItem(item_row, 1, col1)
+            self.lista_resultados.SetItem(item_row, 2, col2)
+            self.lista_resultados.SetItem(item_row, 3, col3)
+
+        self._actualizar_controles_orden()
+        if self.lista_resultados.GetItemCount() > 0:
+            self.lista_resultados.Select(0)
+            self.lista_resultados.Focus(0)
+            self.lista_resultados.EnsureVisible(0)
+            self.lista_resultados.Refresh()
+            self.lista_resultados.Update()
+            self.lista_resultados.SetFocus()
+
+        self.set_status(anuncio, field=0, announce=True)
+        self._actualizar_contador_seleccion()
 
     def set_modo_boton_buscar(self, modo: str):
         """Cambia el modo y la etiqueta del botón de búsqueda ('buscar' o 'limpiar')."""
@@ -173,6 +352,8 @@ class MainSearchMixin:
         self.next_start_index = 1
         self.last_total_results = None
         self.last_has_more_results = None
+        self.sort_criterion = 'original'
+        self.sort_descending = False
         self.col_activa_resultados = 0
 
         self.btn_siguientes.Enable(False)
@@ -188,6 +369,7 @@ class MainSearchMixin:
         self.lbl_progreso_detalle.SetLabel("Resultados limpiados. Campo de búsqueda listo.")
         self.set_status("Resultados limpiados.", field=0, announce=True)
         self._actualizar_contador_seleccion()
+        self._actualizar_controles_orden()
 
         # Eliminar el texto del campo de edición de búsqueda y focalizar dicho campo
         self.txt_busqueda.Clear()
@@ -218,6 +400,8 @@ class MainSearchMixin:
             'next_start_index': getattr(self, 'next_start_index', 1),
             'last_total_results': getattr(self, 'last_total_results', None),
             'last_has_more_results': getattr(self, 'last_has_more_results', None),
+            'sort_criterion': getattr(self, 'sort_criterion', 'original'),
+            'sort_descending': getattr(self, 'sort_descending', False),
             'lbl_results_info': self.lbl_results_info.GetLabel() if hasattr(self, 'lbl_results_info') else "",
             'lbl_progreso_detalle': self.lbl_progreso_detalle.GetLabel() if hasattr(self, 'lbl_progreso_detalle') else "",
             'selected_index': idx_sel if idx_sel >= 0 else 0,
@@ -269,6 +453,8 @@ class MainSearchMixin:
         self.next_start_index = estado.get('next_start_index', 1)
         self.last_total_results = estado.get('last_total_results', None)
         self.last_has_more_results = estado.get('last_has_more_results', None)
+        self.sort_criterion = estado.get('sort_criterion', 'original')
+        self.sort_descending = estado.get('sort_descending', False)
         self.col_activa_resultados = 0
 
         if self.is_showing_fav_lists:
@@ -381,6 +567,7 @@ class MainSearchMixin:
         msg_anuncio = self._generar_mensaje_retorno_nivel(estado)
         self.set_status(msg_anuncio, field=0, announce=True)
         self._actualizar_contador_seleccion()
+        self._actualizar_controles_orden()
 
     def retroceder_nivel_o_limpiar(self, event=None):
         """
@@ -785,7 +972,11 @@ class MainSearchMixin:
             elif getattr(self, 'last_search_type', '') == 'music':
                 es_musica = True
 
+            self._asegurar_orig_order()
+            max_orig = max((r.get('_orig_order', 0) for r in self.resultados), default=-1)
             for r in nuevos:
+                max_orig += 1
+                r['_orig_order'] = max_orig
                 r['index'] = len(self.resultados) + 1
                 self.resultados.append(r)
                 titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=False)
@@ -846,6 +1037,7 @@ class MainSearchMixin:
 
             self.set_status(status_msg, field=0, announce=True)
             self._actualizar_contador_seleccion()
+            self._actualizar_controles_orden()
             self.set_modo_boton_buscar('limpiar')
             return
 
@@ -856,7 +1048,11 @@ class MainSearchMixin:
 
         self.is_showing_favorites = False
         self.is_showing_fav_lists = False
+        self.sort_criterion = 'original'
+        self.sort_descending = False
         self.resultados = resultados
+        for orig_i, r_it in enumerate(self.resultados):
+            r_it['_orig_order'] = orig_i
         self.lista_resultados.DeleteAllItems()
 
         es_musica = False
@@ -997,6 +1193,7 @@ class MainSearchMixin:
         self.lbl_results_info.SetLabel(lbl_info)
         self.lbl_progreso_detalle.SetLabel(detalle_msg)
         self._actualizar_contador_seleccion()
+        self._actualizar_controles_orden()
 
         self.lista_resultados.Select(0)
         self.lista_resultados.Focus(0)
