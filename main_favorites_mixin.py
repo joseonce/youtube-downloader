@@ -59,6 +59,12 @@ class MainFavoritesMixin:
             self.btn_siguientes.Enable(False)
         if hasattr(self, 'item_siguientes'):
             self.item_siguientes.Enable(False)
+        if hasattr(self, '_cancelar_carga_catalogo'):
+            self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = True
+        self.sort_criterion = 'original'
+        self.sort_descending = False
         self.last_search_query = ""
         self.last_target_url = ""
         self.current_playlist_title = ""
@@ -154,6 +160,12 @@ class MainFavoritesMixin:
             self.btn_siguientes.Enable(False)
         if hasattr(self, 'item_siguientes'):
             self.item_siguientes.Enable(False)
+        if hasattr(self, '_cancelar_carga_catalogo'):
+            self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = True
+        self.sort_criterion = 'original'
+        self.sort_descending = False
         self.last_search_query = ""
         self.last_target_url = ""
         self.current_channel_title = ""
@@ -247,11 +259,17 @@ class MainFavoritesMixin:
                 self.navigation_stack = []
             self.navigation_stack.append(self._capturar_estado_navegacion())
 
+        if hasattr(self, '_cancelar_carga_catalogo'):
+            self._cancelar_carga_catalogo()
         self.is_showing_fav_lists = False
         self.is_showing_favorites = True
         self.current_fav_name = nombre_elegido or "Principal"
         self.current_playlist_title = self.current_fav_name
         self.resultados = []
+        self.resultados_completos = []
+        self._catalog_complete = True
+        self.sort_criterion = 'original'
+        self.sort_descending = False
         for idx, f in enumerate(favs, 1):
             tipo = detectar_tipo_elemento(f)
             es_canal = (tipo == 'channel')

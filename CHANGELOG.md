@@ -4,6 +4,16 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.13] - 2026-12-22
+
+### Mejorado
+- **Ordenación global sobre el catálogo completo (canales, listas y búsquedas)**:
+  - En canales (`canal_videos` y `canal_playlists`) y listas de reproducción (`playlist_videos`), la primera página se muestra al instante mientras se precarga automáticamente en segundo plano el catálogo completo en memoria (`self.resultados_completos`, hasta 1.500 elementos), cancelándose de forma segura al cambiar de vista o cerrar la app.
+  - Al cambiar el criterio (*Original*, *Por visitas* o *Por fecha*, o invertir con doble pulsación), la ordenación se aplica sobre **todos** los elementos del canal o lista (esperando al cierre de la precarga si aún estaba en curso) y *Siguientes resultados* pagina instantáneamente desde memoria respetando el orden activo.
+  - En búsquedas de vídeos de YouTube, *Por visitas* (mayor a menor) reconsulta globalmente a YouTube (`sp=CAMSAhAB`) y conserva en caché el orden original para restaurarlo al instante.
+
+---
+
 ## [1.6.12] - 2026-12-22
 
 ### Añadido

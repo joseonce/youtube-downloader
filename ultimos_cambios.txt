@@ -1,4 +1,23 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.13)
+Fecha: 22 de Diciembre de 2026
+========================================================================
+
+MEJORAS EN LA VERSIÓN 1.6.13:
+
+1. Ordenación Real sobre el Catálogo Completo:
+   - En canales y listas de reproducción, los resultados se precargan
+     automáticamente en memoria en segundo plano (manteniendo la carga
+     inicial instantánea) para que ordenar por Original, Visitas o Fecha
+     afecte a todos los resultados del canal/lista y no solo a los 25
+     mostrados.
+   - Al pulsar "Siguientes resultados", la paginación avanza al instante
+     respetando la ordenación activa.
+   - En búsquedas de YouTube, ordenar por visitas consulta los vídeos más
+     vistos globales de YouTube y permite volver al orden original al
+     instante desde caché.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.12)
 Fecha: 22 de Diciembre de 2026
 ========================================================================

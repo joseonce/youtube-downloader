@@ -19,6 +19,9 @@ from downloader_search import _parse_views_number
 
 
 class MainSearchMixin:
+    CATALOG_CHUNK_SIZE = 350
+    CATALOG_MAX_ITEMS = 1500
+
     @staticmethod
     def _formatear_cantidad(n):
         """Formatea un entero con separador de miles español (ej. 10.912.707)."""
@@ -42,17 +45,24 @@ class MainSearchMixin:
         except Exception:
             pass
 
-    def _asegurar_orig_order(self):
-        """Garantiza que cada elemento de self.resultados conserve su índice original de llegada."""
-        if not hasattr(self, 'resultados') or not self.resultados:
+    def _cancelar_carga_catalogo(self):
+        """Invalida cualquier carga en segundo plano del catálogo completo anterior."""
+        self._catalog_generation = getattr(self, '_catalog_generation', 0) + 1
+        self._catalog_loading = False
+        self._pending_sort_after_catalog = None
+
+    def _asegurar_orig_order(self, lista=None):
+        """Garantiza que cada elemento de la lista conserve su índice original de llegada."""
+        objetivo = lista if lista is not None else getattr(self, 'resultados', None)
+        if not objetivo:
             return
         max_existing = -1
-        for r in self.resultados:
+        for r in objetivo:
             val = r.get('_orig_order')
             if isinstance(val, int) and val > max_existing:
                 max_existing = val
         next_ord = max_existing + 1
-        for idx, r in enumerate(self.resultados):
+        for r in objetivo:
             if not isinstance(r.get('_orig_order'), int):
                 orig = r.get('orig_index')
                 if isinstance(orig, int) and orig > max_existing:
@@ -148,48 +158,177 @@ class MainSearchMixin:
         except Exception:
             pass
 
-    def ordenar_resultados(self, criterio: str, event=None):
+    def _iniciar_carga_catalogo_completo(self):
         """
-        Ordena la lista de resultados actual según el criterio indicado:
-        - 'original': orden original de llegada (pulsar dos veces invierte el orden).
-        - 'views': por número de visitas (mayor a menor; pulsar dos veces invierte a menor a mayor).
-        - 'date': por fecha de publicación (más recientes primero; pulsar dos veces invierte a más antiguos).
+        Carga en segundo plano el resto de vídeos/listas del canal o playlist actual en
+        self.resultados_completos para que la ordenación y paginación operen sobre el catálogo real.
         """
-        if criterio not in ('original', 'views', 'date'):
+        kind = getattr(self, 'last_search_kind', '')
+        target_url = (getattr(self, 'last_target_url', '') or '').strip()
+        if kind not in ('canal_videos', 'canal_playlists', 'playlist_videos') or not target_url:
+            self._catalog_complete = True
+            self._catalog_loading = False
             return
+        if getattr(self, '_is_shutting_down', False) or getattr(self, '_catalog_loading', False):
+            return
+        if getattr(self, '_catalog_complete', False):
+            return
+
+        gen_id = getattr(self, '_catalog_generation', 0)
+        self._catalog_loading = True
+        start_from = len(getattr(self, 'resultados_completos', []) or self.resultados) + 1
+        known_total = getattr(self, 'last_total_results', None)
+        ch_title = getattr(self, 'current_channel_title', '')
+        max_cap = self.CATALOG_MAX_ITEMS
+        chunk_default = self.CATALOG_CHUNK_SIZE
+
+        def _bg_worker():
+            cur_start = start_from
+            try:
+                while cur_start <= max_cap:
+                    if gen_id != getattr(self, '_catalog_generation', -1) or getattr(self, '_is_shutting_down', False):
+                        return
+                    remaining_cap = max_cap - cur_start + 1
+                    if known_total is not None and known_total >= cur_start:
+                        remaining_known = known_total - cur_start + 1
+                        if remaining_known <= 500:
+                            chunk_sz = min(remaining_known, remaining_cap)
+                        else:
+                            chunk_sz = min(chunk_default, remaining_cap)
+                    else:
+                        chunk_sz = min(chunk_default, remaining_cap)
+
+                    if chunk_sz <= 0:
+                        break
+
+                    if kind == 'canal_videos':
+                        batch = self.downloader.buscar_canal_videos(
+                            target_url, max_results=chunk_sz, start_index=cur_start, channel_title=ch_title
+                        )
+                        if ch_title and batch:
+                            for r in batch:
+                                if r.get('channel') in ('Desconocido', '', None):
+                                    r['channel'] = ch_title
+                    elif kind == 'canal_playlists':
+                        batch = self.downloader.buscar_canal_playlists(
+                            target_url, max_results=chunk_sz, start_index=cur_start
+                        )
+                    else:
+                        batch = self.downloader.buscar_playlist_videos(
+                            target_url, max_results=chunk_sz, start_index=cur_start
+                        )
+
+                    if gen_id != getattr(self, '_catalog_generation', -1) or getattr(self, '_is_shutting_down', False):
+                        return
+
+                    if not batch:
+                        wx.CallAfter(self._on_catalog_chunk_loaded, gen_id, [], True)
+                        return
+
+                    cur_start += len(batch)
+                    reached_end = (
+                        len(batch) < chunk_sz
+                        or cur_start > max_cap
+                        or (known_total is not None and cur_start > known_total)
+                    )
+                    wx.CallAfter(self._on_catalog_chunk_loaded, gen_id, batch, reached_end)
+                    if reached_end:
+                        return
+                wx.CallAfter(self._on_catalog_chunk_loaded, gen_id, [], True)
+            except Exception:
+                wx.CallAfter(self._on_catalog_chunk_loaded, gen_id, [], True)
+
+        threading.Thread(target=_bg_worker, daemon=True).start()
+
+    def _on_catalog_chunk_loaded(self, gen_id, chunk_items, is_finished):
+        """Integra un bloque del catálogo completo en memoria y aplica cualquier ordenación pendiente."""
+        if gen_id != getattr(self, '_catalog_generation', -1) or getattr(self, '_is_shutting_down', False):
+            return
+
+        if not hasattr(self, 'resultados_completos') or not self.resultados_completos:
+            self.resultados_completos = list(getattr(self, 'resultados', []))
+        self._asegurar_orig_order(self.resultados_completos)
+
+        existing_ids = {r.get('id') for r in self.resultados_completos if r.get('id')}
+        existing_urls = {r.get('url') for r in self.resultados_completos if r.get('url')}
+        max_orig = max((r.get('_orig_order', 0) for r in self.resultados_completos), default=-1)
+
+        added = 0
+        for r in (chunk_items or []):
+            rid = r.get('id')
+            rurl = r.get('url')
+            if (rid and rid in existing_ids) or (rurl and rurl in existing_urls):
+                continue
+            max_orig += 1
+            r['_orig_order'] = max_orig
+            self.resultados_completos.append(r)
+            if rid:
+                existing_ids.add(rid)
+            if rurl:
+                existing_urls.add(rurl)
+            added += 1
+
+        if added > 0 and self.last_total_results is not None and len(self.resultados_completos) > self.last_total_results:
+            self.last_total_results = len(self.resultados_completos)
+
+        if is_finished:
+            self._catalog_complete = True
+            self._catalog_loading = False
+            if self.last_total_results is None:
+                self.last_total_results = len(self.resultados_completos)
+            elif len(self.resultados_completos) < self.last_total_results and len(self.resultados_completos) < self.CATALOG_MAX_ITEMS:
+                # Si la extracción terminó antes del límite de seguridad, conocemos el total real exacto
+                self.last_total_results = len(self.resultados_completos)
+
+            pending = getattr(self, '_pending_sort_after_catalog', None)
+            if pending is not None:
+                self._pending_sort_after_catalog = None
+                sound_manager.stop_waiting_sound()
+                if hasattr(self, 'btn_buscar'):
+                    self.btn_buscar.Enable(True)
+                if hasattr(self, 'txt_busqueda'):
+                    self.txt_busqueda.Enable(True)
+                crit, target_desc = pending
+                self._aplicar_orden_en_memoria(crit, target_desc)
+
+    def _aplicar_orden_en_memoria(self, criterio: str, target_desc: bool, anuncio_extra: str = ""):
+        """
+        Ordena el catálogo completo en memoria (self.resultados_completos) y actualiza
+        la ventana visible self.resultados (mostrando del 1 al N actual).
+        """
         if not hasattr(self, 'resultados') or len(self.resultados) <= 1:
-            accessibility.speak("No hay suficientes resultados para ordenar.")
             return
 
-        self._asegurar_orig_order()
+        if not hasattr(self, 'resultados_completos') or len(self.resultados_completos) < len(self.resultados):
+            self.resultados_completos = list(self.resultados)
 
-        cur_crit = getattr(self, 'sort_criterion', 'original')
-        cur_desc = getattr(self, 'sort_descending', False)
-        if criterio == cur_crit:
-            self.sort_descending = not cur_desc
-        else:
-            self.sort_criterion = criterio
-            self.sort_descending = (False if criterio == 'original' else True)
+        visible_count = len(self.resultados)
+        self._asegurar_orig_order(self.resultados_completos)
 
+        self.sort_criterion = criterio
+        self.sort_descending = bool(target_desc)
         desc = self.sort_descending
 
         if criterio == 'original':
-            self.resultados.sort(key=lambda r: r.get('_orig_order', 0), reverse=desc)
-            anuncio = "Orden original invertido." if desc else "Orden original restaurado."
+            self.resultados_completos.sort(key=lambda r: r.get('_orig_order', 0), reverse=desc)
+            base_anuncio = "Orden original invertido" if desc else "Orden original restaurado"
         elif criterio == 'views':
-            con_valor = [r for r in self.resultados if self._clave_visitas_item(r) is not None]
-            sin_valor = [r for r in self.resultados if self._clave_visitas_item(r) is None]
+            con_valor = [r for r in self.resultados_completos if self._clave_visitas_item(r) is not None]
+            sin_valor = [r for r in self.resultados_completos if self._clave_visitas_item(r) is None]
             con_valor.sort(key=lambda r: (self._clave_visitas_item(r), -r.get('_orig_order', 0) if desc else r.get('_orig_order', 0)), reverse=desc)
             sin_valor.sort(key=lambda r: r.get('_orig_order', 0))
-            self.resultados = con_valor + sin_valor
-            anuncio = "Ordenado por visitas, de mayor a menor." if desc else "Ordenado por visitas, de menor a mayor."
+            self.resultados_completos = con_valor + sin_valor
+            base_anuncio = "Ordenado por visitas, de mayor a menor" if desc else "Ordenado por visitas, de menor a mayor"
         else:
-            con_valor = [r for r in self.resultados if self._clave_fecha_item(r) is not None]
-            sin_valor = [r for r in self.resultados if self._clave_fecha_item(r) is None]
+            con_valor = [r for r in self.resultados_completos if self._clave_fecha_item(r) is not None]
+            sin_valor = [r for r in self.resultados_completos if self._clave_fecha_item(r) is None]
             con_valor.sort(key=lambda r: (self._clave_fecha_item(r), -r.get('_orig_order', 0) if desc else r.get('_orig_order', 0)), reverse=desc)
             sin_valor.sort(key=lambda r: r.get('_orig_order', 0))
-            self.resultados = con_valor + sin_valor
-            anuncio = "Ordenado por fecha, más recientes primero." if desc else "Ordenado por fecha, más antiguos primero."
+            self.resultados_completos = con_valor + sin_valor
+            base_anuncio = "Ordenado por fecha, más recientes primero" if desc else "Ordenado por fecha, más antiguos primero"
+
+        self.resultados = list(self.resultados_completos[:visible_count])
+        self.next_start_index = 1 + len(self.resultados)
 
         is_fav = getattr(self, 'is_showing_favorites', False) and not getattr(self, 'is_showing_fav_lists', False)
         col1_obj = self.lista_resultados.GetColumn(1) if self.lista_resultados.GetColumnCount() > 1 else None
@@ -207,6 +346,41 @@ class MainSearchMixin:
             self.lista_resultados.SetItem(item_row, 2, col2)
             self.lista_resultados.SetItem(item_row, 3, col3)
 
+        # Actualizar estado de paginación y etiqueta de resultados
+        total_cat = len(self.resultados_completos)
+        total_disp = getattr(self, 'last_total_results', None)
+        if not is_fav and not getattr(self, 'is_showing_fav_lists', False):
+            es_album = (getattr(self, 'last_search_kind', '') == 'album_canciones')
+            puede_paginar = (not es_album) and (
+                (visible_count < total_cat)
+                or (not getattr(self, '_catalog_complete', True))
+                or (total_disp is not None and visible_count < total_disp)
+                or (getattr(self, 'last_has_more_results', False) is True)
+            )
+            if hasattr(self, 'btn_siguientes'):
+                self.btn_siguientes.Enable(puede_paginar)
+            if hasattr(self, 'item_siguientes'):
+                self.item_siguientes.Enable(puede_paginar)
+
+            if total_disp is not None:
+                total_str = self._formatear_cantidad(max(total_disp, total_cat))
+                self.lbl_results_info.SetLabel(f"&Lista de resultados (encontrados {total_str}, mostrando del 1 al {visible_count}):")
+            elif total_cat > visible_count:
+                total_str = self._formatear_cantidad(total_cat)
+                self.lbl_results_info.SetLabel(f"&Lista de resultados (encontrados {total_str}, mostrando del 1 al {visible_count}):")
+
+        if anuncio_extra:
+            anuncio = f"{base_anuncio}{anuncio_extra}."
+        elif total_cat > visible_count:
+            cat_str = self._formatear_cantidad(total_cat)
+            if total_disp is not None and total_disp > total_cat:
+                tot_str = self._formatear_cantidad(total_disp)
+                anuncio = f"{base_anuncio} (sobre {cat_str} de {tot_str} resultados, mostrando del 1 al {visible_count})."
+            else:
+                anuncio = f"{base_anuncio} (sobre {cat_str} resultados, mostrando del 1 al {visible_count})."
+        else:
+            anuncio = f"{base_anuncio}."
+
         self._actualizar_controles_orden()
         if self.lista_resultados.GetItemCount() > 0:
             self.lista_resultados.Select(0)
@@ -217,7 +391,146 @@ class MainSearchMixin:
             self.lista_resultados.SetFocus()
 
         self.set_status(anuncio, field=0, announce=True)
+        self.lbl_progreso_detalle.SetLabel(anuncio)
         self._actualizar_contador_seleccion()
+
+    def _on_search_sort_views_completed(self, gen_id, resultados, total_res, has_more):
+        """Callback al completar la re-consulta ordenada por visitas en YouTube."""
+        if gen_id != getattr(self, '_catalog_generation', -1) or getattr(self, '_is_shutting_down', False):
+            return
+        sound_manager.stop_waiting_sound()
+        self.is_searching = False
+        if hasattr(self, 'btn_buscar'):
+            self.btn_buscar.Enable(True)
+        if hasattr(self, 'txt_busqueda'):
+            self.txt_busqueda.Enable(True)
+
+        if not resultados:
+            self._aplicar_orden_en_memoria('views', True)
+            return
+
+        for idx_i, r_it in enumerate(resultados):
+            r_it['_orig_order'] = idx_i
+        self._search_sort_by = 'views'
+        self.resultados_completos = list(resultados)
+        self.resultados = list(resultados)
+        if total_res is not None:
+            self.last_total_results = max(int(total_res), len(resultados))
+        if has_more is not None:
+            self.last_has_more_results = bool(has_more)
+        self._catalog_complete = False
+        self._aplicar_orden_en_memoria('views', True, anuncio_extra=" en YouTube")
+
+    def ordenar_resultados(self, criterio: str, event=None):
+        """
+        Ordena los resultados según el criterio indicado sobre el catálogo completo cuando está disponible:
+        - 'original': orden original de llegada (pulsar dos veces invierte el orden).
+        - 'views': por número de visitas (mayor a menor; pulsar dos veces invierte a menor a mayor).
+        - 'date': por fecha de publicación (más recientes primero; pulsar dos veces invierte a más antiguos).
+        """
+        if criterio not in ('original', 'views', 'date'):
+            return
+        if not hasattr(self, 'resultados') or len(self.resultados) <= 1:
+            accessibility.speak("No hay suficientes resultados para ordenar.")
+            return
+        if getattr(self, 'is_searching', False):
+            return
+
+        pending_prev = getattr(self, '_pending_sort_after_catalog', None)
+        if pending_prev is not None:
+            cur_crit, cur_desc = pending_prev
+        else:
+            cur_crit = getattr(self, 'sort_criterion', 'original')
+            cur_desc = getattr(self, 'sort_descending', False)
+        if criterio == cur_crit:
+            target_desc = not cur_desc
+        else:
+            target_desc = (False if criterio == 'original' else True)
+
+        kind = getattr(self, 'last_search_kind', '')
+        is_fav = getattr(self, 'is_showing_favorites', False) or getattr(self, 'is_showing_fav_lists', False)
+
+        # 1. En canales y listas de reproducción: si el catálogo completo aún no terminó de cargarse,
+        # completarlo primero para ordenar sobre TODOS los resultados reales (no solo los 25 mostrados).
+        if (
+            not is_fav
+            and kind in ('canal_videos', 'canal_playlists', 'playlist_videos')
+            and bool((getattr(self, 'last_target_url', '') or '').strip())
+            and not getattr(self, '_catalog_complete', True)
+        ):
+            self._pending_sort_after_catalog = (criterio, target_desc)
+            if hasattr(self, 'btn_buscar'):
+                self.btn_buscar.Enable(False)
+            if hasattr(self, 'btn_siguientes'):
+                self.btn_siguientes.Enable(False)
+            msg_wait = "Cargando todos los resultados para ordenar..."
+            self.set_status(msg_wait, field=0, announce=True)
+            self.lbl_progreso_detalle.SetLabel(msg_wait)
+            sound_manager.start_waiting_sound(interval=1.2)
+            if not getattr(self, '_catalog_loading', False):
+                self._iniciar_carga_catalogo_completo()
+            return
+
+        # 2. En búsqueda estándar de vídeos en YouTube:
+        # - 'views' (mayor a menor) consulta globalmente a YouTube (sp=CAMSAhAB) para obtener los más vistos reales.
+        # - 'original' restaura al instante el catálogo original guardado en caché.
+        query = (getattr(self, 'last_search_query', '') or '').strip()
+        is_yt_video_search = (
+            not is_fav
+            and kind == 'search'
+            and getattr(self, 'last_search_engine', 'ytsearch') == 'ytsearch'
+            and getattr(self, 'last_search_type', 'video') == 'video'
+            and bool(query)
+            and identificar_tipo_url(query) == 'texto'
+        )
+        if is_yt_video_search:
+            if criterio == 'views' and target_desc and getattr(self, '_search_sort_by', None) != 'views':
+                if getattr(self, '_search_original_cache', None) is None:
+                    self._search_original_cache = (
+                        list(getattr(self, 'resultados_completos', []) or self.resultados),
+                        getattr(self, 'last_total_results', None),
+                        getattr(self, 'last_has_more_results', None),
+                        getattr(self, 'next_start_index', 1),
+                    )
+                gen_id = getattr(self, '_catalog_generation', 0)
+                max_results = max(len(self.resultados), int(self.config.get('max_results', 25)))
+                self.is_searching = True
+                if hasattr(self, 'btn_buscar'):
+                    self.btn_buscar.Enable(False)
+                if hasattr(self, 'btn_siguientes'):
+                    self.btn_siguientes.Enable(False)
+                msg_wait = "Ordenando resultados por visitas en YouTube..."
+                self.set_status(msg_wait, field=0, announce=True)
+                self.lbl_progreso_detalle.SetLabel(msg_wait)
+                sound_manager.start_waiting_sound(interval=1.2)
+
+                def _sort_views_worker():
+                    try:
+                        res_v = self.downloader.buscar(
+                            query, max_results=max_results, engine='ytsearch', search_type='video', start_index=1, sort_by='views'
+                        )
+                        tot_v = getattr(self.downloader, 'last_total_results', None)
+                        more_v = getattr(self.downloader, 'last_has_more_results', None)
+                        wx.CallAfter(self._on_search_sort_views_completed, gen_id, res_v, tot_v, more_v)
+                    except Exception:
+                        wx.CallAfter(self._on_search_sort_views_completed, gen_id, [], None, None)
+
+                threading.Thread(target=_sort_views_worker, daemon=True).start()
+                return
+
+            if criterio == 'original' and getattr(self, '_search_sort_by', None) is not None and getattr(self, '_search_original_cache', None) is not None:
+                orig_cat, orig_tot, orig_more, orig_next = self._search_original_cache
+                self._search_sort_by = None
+                self.resultados_completos = list(orig_cat)
+                self.resultados = list(orig_cat[:len(self.resultados)])
+                self.last_total_results = orig_tot
+                self.last_has_more_results = orig_more
+                self.next_start_index = orig_next
+                self._aplicar_orden_en_memoria('original', target_desc)
+                return
+
+        # 3. Ordenación inmediata sobre el catálogo completo en memoria (canales/listas ya cargados, favoritos, álbumes o inversión)
+        self._aplicar_orden_en_memoria(criterio, target_desc)
 
     def set_modo_boton_buscar(self, modo: str):
         """Cambia el modo y la etiqueta del botón de búsqueda ('buscar' o 'limpiar')."""
@@ -340,9 +653,15 @@ class MainSearchMixin:
         if not hay_que_limpiar:
             return
 
+        self._cancelar_carga_catalogo()
         self.lista_resultados.DeleteAllItems()
         self.actualizar_columnas_tabla(modo_musica=False)
         self.resultados = []
+        self.resultados_completos = []
+        self._catalog_complete = True
+        self._search_sort_by = None
+        self._search_original_cache = None
+        self._cancelar_carga_catalogo()
         self.is_showing_favorites = False
         self.is_showing_fav_lists = False
         self.last_search_query = ""
@@ -386,6 +705,9 @@ class MainSearchMixin:
         btn_sig_en = hasattr(self, 'btn_siguientes') and self.btn_siguientes.IsEnabled()
         return {
             'resultados': [dict(r) for r in self.resultados],
+            'resultados_completos': [dict(r) for r in (getattr(self, 'resultados_completos', []) or self.resultados)],
+            'catalog_complete': getattr(self, '_catalog_complete', True),
+            'search_sort_by': getattr(self, '_search_sort_by', None),
             'is_showing_favorites': getattr(self, 'is_showing_favorites', False),
             'is_showing_fav_lists': getattr(self, 'is_showing_fav_lists', False),
             'current_fav_name': getattr(self, 'current_fav_name', 'Principal'),
@@ -438,6 +760,7 @@ class MainSearchMixin:
 
     def _restaurar_estado_navegacion(self, estado):
         """Restaura la vista y controles de un nivel de navegación previo."""
+        self._cancelar_carga_catalogo()
         self.is_showing_favorites = estado.get('is_showing_favorites', False)
         self.is_showing_fav_lists = estado.get('is_showing_fav_lists', False)
         self.current_fav_name = estado.get('current_fav_name', 'Principal')
@@ -445,6 +768,10 @@ class MainSearchMixin:
         self.current_playlist_title = estado.get('current_playlist_title', '')
         self.current_channel_title = estado.get('current_channel_title', '')
         self.resultados = estado.get('resultados', [])
+        self.resultados_completos = estado.get('resultados_completos') or list(self.resultados)
+        self._catalog_complete = estado.get('catalog_complete', True)
+        self._search_sort_by = estado.get('search_sort_by', None)
+        self._search_original_cache = None
         self.last_search_query = estado.get('last_search_query', '')
         self.last_search_engine = estado.get('last_search_engine', 'ytsearch')
         self.last_search_type = estado.get('last_search_type', 'video')
@@ -631,6 +958,11 @@ class MainSearchMixin:
         self.current_playlist_title = ""
         self.current_channel_title = ""
 
+        self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = False
+        self._search_sort_by = None
+        self._search_original_cache = None
         self.is_searching = True
         self.last_search_query = query
         self.last_search_engine = engine
@@ -672,6 +1004,11 @@ class MainSearchMixin:
         if hasattr(self, 'resultados') and self.resultados:
             self._pending_nav_state = self._capturar_estado_navegacion()
         max_results = int(self.config.get('max_results', 25))
+        self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = False
+        self._search_sort_by = None
+        self._search_original_cache = None
         self.is_searching = True
         self.last_search_query = channel_url
         self.last_search_kind = 'canal_videos'
@@ -726,6 +1063,11 @@ class MainSearchMixin:
         if hasattr(self, 'resultados') and self.resultados:
             self._pending_nav_state = self._capturar_estado_navegacion()
         max_results = int(self.config.get('max_results', 25))
+        self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = False
+        self._search_sort_by = None
+        self._search_original_cache = None
         self.is_searching = True
         self.last_search_query = channel_url
         self.last_search_kind = 'canal_playlists'
@@ -769,6 +1111,11 @@ class MainSearchMixin:
         if hasattr(self, 'resultados') and self.resultados:
             self._pending_nav_state = self._capturar_estado_navegacion()
         max_results = int(self.config.get('max_results', 25))
+        self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = False
+        self._search_sort_by = None
+        self._search_original_cache = None
         self.is_searching = True
         self.last_search_query = playlist_url
         self.last_search_kind = 'playlist_videos'
@@ -813,6 +1160,11 @@ class MainSearchMixin:
         max_results = int(self.config.get('max_results', 50))
         if max_results < 50:
             max_results = 50
+        self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = True
+        self._search_sort_by = None
+        self._search_original_cache = None
         self.is_searching = True
         self.last_search_query = album_title or album_id_or_name
         self.last_search_kind = 'album_canciones'
@@ -876,12 +1228,84 @@ class MainSearchMixin:
             return
 
         max_results = int(self.config.get('max_results', 25))
+        # Si ya tenemos más resultados precargados en memoria (catálogo completo del canal/lista),
+        # paginar instantáneamente respetando la ordenación activa sin peticiones de red redundantes.
+        cat_full = getattr(self, 'resultados_completos', []) or []
+        if len(cat_full) > len(self.resultados):
+            prev_count = len(self.resultados)
+            nuevos = list(cat_full[prev_count : prev_count + max_results])
+            if nuevos:
+                atajo_sig = self._atajo_siguientes_texto()
+                col1_obj = self.lista_resultados.GetColumn(1) if self.lista_resultados.GetColumnCount() > 1 else None
+                col1_header = col1_obj.GetText() if col1_obj else ""
+                es_musica = (
+                    col1_header == "Artista"
+                    or getattr(self, 'last_search_type', '') == 'music'
+                    or (hasattr(self, 'choice_tipo_busqueda') and self.choice_tipo_busqueda.IsEnabled() and self.choice_tipo_busqueda.GetSelection() == 3)
+                )
+                for r in nuevos:
+                    r['index'] = len(self.resultados) + 1
+                    self.resultados.append(r)
+                    titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=False)
+                    item_row = self.lista_resultados.InsertItem(self.lista_resultados.GetItemCount(), titulo_text, img_idx)
+                    col1, col2, col3 = self._obtener_textos_columnas_item(r, modo_musica=es_musica)
+                    self.lista_resultados.SetItem(item_row, 1, col1)
+                    self.lista_resultados.SetItem(item_row, 2, col2)
+                    self.lista_resultados.SetItem(item_row, 3, col3)
+
+                total_count = len(self.resultados)
+                self.next_start_index = 1 + total_count
+                total_disp = getattr(self, 'last_total_results', None)
+                if total_disp is not None:
+                    total_disp = max(int(total_disp), len(cat_full), total_count)
+                elif getattr(self, '_catalog_complete', False):
+                    total_disp = len(cat_full)
+
+                puede_paginar = (
+                    total_count < len(cat_full)
+                    or (not getattr(self, '_catalog_complete', True))
+                    or (total_disp is not None and total_count < total_disp)
+                )
+                self.btn_siguientes.Enable(puede_paginar)
+                if hasattr(self, 'item_siguientes'):
+                    self.item_siguientes.Enable(puede_paginar)
+
+                prev_sel = self.lista_resultados.GetFirstSelected()
+                if prev_sel != -1 and prev_sel != prev_count:
+                    self.lista_resultados.Select(prev_sel, 0)
+                self.lista_resultados.Select(prev_count)
+                self.lista_resultados.Focus(prev_count)
+                self.lista_resultados.EnsureVisible(prev_count)
+                self.lista_resultados.Refresh()
+                self.lista_resultados.Update()
+                self.lista_resultados.SetFocus()
+                wx.CallAfter(self._asegurar_visible_fila, prev_count)
+
+                if total_disp is not None:
+                    total_str = self._formatear_cantidad(total_disp)
+                    status_msg = f"Cargados {len(nuevos)} resultados más. Encontrados {total_str} resultados, mostrando del 1 al {total_count}."
+                    self.lbl_results_info.SetLabel(f"&Lista de resultados (encontrados {total_str}, mostrando del 1 al {total_count}):")
+                    if puede_paginar:
+                        self.lbl_progreso_detalle.SetLabel(f"Encontrados {total_str} resultados, mostrando del 1 al {total_count}. Usa Espacio para marcar vídeos o {atajo_sig} para siguientes.")
+                    else:
+                        self.lbl_progreso_detalle.SetLabel(f"Fin de los resultados. Encontrados {total_str} resultados, mostrando del 1 al {total_count}.")
+                else:
+                    status_msg = f"Cargados {len(nuevos)} resultados más. Mostrando del 1 al {total_count}."
+                    self.lbl_results_info.SetLabel(f"&Lista de resultados (mostrando del 1 al {total_count}):")
+                    self.lbl_progreso_detalle.SetLabel(f"Mostrando del 1 al {total_count} resultados.")
+
+                self.set_status(status_msg, field=0, announce=True)
+                self._actualizar_contador_seleccion()
+                self._actualizar_controles_orden()
+                return
+
         start_index = self.next_start_index
         kind = self.last_search_kind
         query = self.last_search_query
         engine = self.last_search_engine
         search_type = self.last_search_type
         target_url = self.last_target_url
+        sort_by_active = getattr(self, '_search_sort_by', None)
 
         self.is_searching = True
         self.btn_buscar.Enable(False)
@@ -916,7 +1340,7 @@ class MainSearchMixin:
                     pl_nombre = self.current_playlist_title or "la lista"
                     query_desc = f"Vídeos de la lista {pl_nombre}"
                 else:
-                    resultados = self.downloader.buscar(query, max_results=max_results, engine=engine, search_type=search_type, start_index=start_index)
+                    resultados = self.downloader.buscar(query, max_results=max_results, engine=engine, search_type=search_type, start_index=start_index, sort_by=sort_by_active)
                     query_desc = query
 
                 total_res = getattr(self.downloader, 'last_total_results', None)
@@ -973,12 +1397,22 @@ class MainSearchMixin:
                 es_musica = True
 
             self._asegurar_orig_order()
-            max_orig = max((r.get('_orig_order', 0) for r in self.resultados), default=-1)
+            if not hasattr(self, 'resultados_completos') or len(self.resultados_completos) < len(self.resultados):
+                self.resultados_completos = list(self.resultados)
+            cat_ids = {r.get('id') for r in self.resultados_completos if r.get('id')}
+            cat_urls = {r.get('url') for r in self.resultados_completos if r.get('url')}
+            max_orig = max((r.get('_orig_order', 0) for r in self.resultados_completos), default=-1)
             for r in nuevos:
                 max_orig += 1
                 r['_orig_order'] = max_orig
                 r['index'] = len(self.resultados) + 1
                 self.resultados.append(r)
+                if (not r.get('id') or r.get('id') not in cat_ids) and (not r.get('url') or r.get('url') not in cat_urls):
+                    self.resultados_completos.append(r)
+                    if r.get('id'):
+                        cat_ids.add(r.get('id'))
+                    if r.get('url'):
+                        cat_urls.add(r.get('url'))
                 titulo_text, img_idx = self._get_item_display_title_and_image(r, is_fav_view=False)
                 item_row = self.lista_resultados.InsertItem(self.lista_resultados.GetItemCount(), titulo_text, img_idx)
                 col1, col2, col3 = self._obtener_textos_columnas_item(r, modo_musica=es_musica)
@@ -1046,13 +1480,17 @@ class MainSearchMixin:
                 self.navigation_stack.append(self._pending_nav_state)
             self._pending_nav_state = None
 
+        self._cancelar_carga_catalogo()
         self.is_showing_favorites = False
         self.is_showing_fav_lists = False
         self.sort_criterion = 'original'
         self.sort_descending = False
+        self._search_sort_by = None
+        self._search_original_cache = None
         self.resultados = resultados
         for orig_i, r_it in enumerate(self.resultados):
             r_it['_orig_order'] = orig_i
+        self.resultados_completos = list(self.resultados)
         self.lista_resultados.DeleteAllItems()
 
         es_musica = False
@@ -1201,6 +1639,18 @@ class MainSearchMixin:
         self.lista_resultados.SetFocus()
         self.set_modo_boton_buscar('limpiar')
         self.set_status(status_msg, field=0, announce=True)
+
+        # En canales y listas de reproducción con más resultados que la primera página,
+        # precargar en segundo plano el catálogo completo para ordenar sobre TODOS los elementos reales.
+        es_catalogo_contenedor = (
+            getattr(self, 'last_search_kind', '') in ('canal_videos', 'canal_playlists', 'playlist_videos')
+            and bool((getattr(self, 'last_target_url', '') or '').strip())
+        )
+        if es_catalogo_contenedor and puede_paginar and not getattr(self, '_is_shutting_down', False):
+            self._catalog_complete = False
+            self._iniciar_carga_catalogo_completo()
+        else:
+            self._catalog_complete = not puede_paginar
 
         # Precargar predictivamente el primer resultado para que si el usuario pulsa Enter sea instantáneo
         if resultados:

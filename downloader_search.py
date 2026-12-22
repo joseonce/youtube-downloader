@@ -639,7 +639,7 @@ class YouTubeSearchMixin:
 
                         errors='replace',
 
-                        timeout=35,
+                        timeout=90 if max_results > 100 else 35,
 
                         env=get_clean_subprocess_env(),
 
@@ -743,7 +743,7 @@ class YouTubeSearchMixin:
 
 
 
-    def buscar(self, query: str, max_results: int = 25, engine: str = 'ytsearch', search_type: str = 'video', start_index: int = 1):
+    def buscar(self, query: str, max_results: int = 25, engine: str = 'ytsearch', search_type: str = 'video', start_index: int = 1, sort_by: str = None):
 
         """
 
@@ -858,6 +858,11 @@ class YouTubeSearchMixin:
 
                     search_query = f"https://music.youtube.com/search?q={urllib.parse.quote_plus(query)}#songs"
 
+                elif sort_by == 'views':
+
+                    # Ordenación global en YouTube por número de visualizaciones (vídeos)
+                    search_query = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(query)}&sp=CAMSAhAB"
+
                 else:
 
                     # Búsqueda estándar de vídeos por defecto en yt-dlp
@@ -920,7 +925,7 @@ class YouTubeSearchMixin:
 
                         errors='replace',
 
-                        timeout=35,
+                        timeout=90 if max_results > 100 else 35,
 
                         env=get_clean_subprocess_env(),
 
@@ -1994,7 +1999,7 @@ class YouTubeSearchMixin:
 
                         errors='replace',
 
-                        timeout=45,
+                        timeout=90 if max_results > 100 else 45,
 
                         env=get_clean_subprocess_env(),
 

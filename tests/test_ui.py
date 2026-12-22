@@ -1766,6 +1766,107 @@ def test_ordenacion_resultados_y_doble_pulsacion():
     print("  -> Ordenación por original, visitas y fecha con inversión en doble pulsación validada con éxito.")
 
 
+def test_ordenacion_catalogo_completo_canal_y_paginacion_local():
+    print("\n[21/21] Probando ordenación sobre catálogo completo del canal (array completo + paginación de 25 en 25)...")
+    import wx
+    from unittest.mock import patch
+    import ui
+
+    app = wx.App.Get() or wx.App(False)
+    frame = ui.MainFrame()
+    frame.config['max_results'] = 25
+
+    # Simular un canal con 60 vídeos: los vídeos más vistos y los más antiguos están en las posiciones 26..60
+    all_60 = []
+    for i in range(1, 61):
+        # Por defecto: los 25 primeros tienen pocas visitas (1000..25000) y son más recientes;
+        # el vídeo #55 tiene 9.000.000 de visitas (el más visto del canal completo) y el #60 es el más antiguo.
+        views = 9_000_000 if i == 55 else (8_000_000 if i == 40 else i * 1000)
+        ts = 1_800_000_000 - i * 86400  # i=1 más reciente, i=60 más antiguo
+        all_60.append({
+            'index': i,
+            'orig_index': i,
+            'id': f'chv_{i:02d}',
+            'title': f'Vídeo canal {i}',
+            'channel': 'Canal Completo',
+            'duration': '05:00',
+            'duration_seconds': 300,
+            'views': f'{views} visitas',
+            'view_count': views,
+            'timestamp': ts,
+            'upload_date': '',
+            'url': f'https://www.youtube.com/watch?v=chv_{i:02d}00000',
+            'is_playlist': False,
+            'is_channel': False,
+            'selected': False,
+        })
+
+    anuncios = []
+    with patch('ui.accessibility.speak', side_effect=lambda m, **kw: anuncios.append(m)):
+        # 1. Llega página 1 (1..25) del canal (total 60) sin disparar red real (last_target_url vacía durante _on_search_completed)
+        frame.last_search_kind = 'canal_videos'
+        frame.last_target_url = ''
+        frame._on_search_completed([dict(x) for x in all_60[:25]], "Vídeos del canal Completo", append=False, total_resultados=60)
+        assert len(frame.resultados) == 25
+        assert len(frame.resultados_completos) == 25
+        assert frame.resultados[0]['id'] == 'chv_01'
+
+        # 2. Simular que llega el bloque de fondo con los vídeos 26..60 y completa el catálogo
+        gen_id = frame._catalog_generation
+        frame._catalog_complete = False
+        frame._on_catalog_chunk_loaded(gen_id, [dict(x) for x in all_60[25:]], is_finished=True)
+        assert frame._catalog_complete is True
+        assert len(frame.resultados_completos) == 60
+        assert len(frame.resultados) == 25  # Sigue mostrando del 1 al 25
+
+        # 3. Ordenar por visitas -> DEBE traer chv_55 (9M) y chv_40 (8M) al top 1 y 2 aunque estaban fuera de los 25 iniciales!
+        frame.ordenar_resultados('views')
+        assert len(frame.resultados) == 25
+        assert frame.resultados[0]['id'] == 'chv_55', f"Esperado chv_55 en pos 0, obtenido {frame.resultados[0]['id']}"
+        assert frame.resultados[1]['id'] == 'chv_40', f"Esperado chv_40 en pos 1, obtenido {frame.resultados[1]['id']}"
+        assert "sobre 60 resultados, mostrando del 1 al 25" in anuncios[-1]
+        assert frame.btn_siguientes.IsEnabled() is True
+
+        # 4. Pulsar 'Siguientes resultados' -> pagina instantáneamente (0 red) los elementos 26..50 YA ORDENADOS por visitas
+        frame.last_target_url = 'https://www.youtube.com/@demo'
+        with patch.object(frame, 'verificar_libreria_ytdlp', return_value=True), \
+             patch.object(frame.downloader, 'buscar_canal_videos', side_effect=AssertionError("No debe llamar a red si está en caché")):
+            frame.on_btn_siguientes()
+        assert len(frame.resultados) == 50
+        assert frame.lista_resultados.GetItemCount() == 50
+        # Verificar que toda la secuencia 1..50 es estrictamente descendente en visitas
+        vc_list = [r['view_count'] for r in frame.resultados]
+        assert vc_list == sorted(vc_list, reverse=True), "La paginación local debe respetar la ordenación global"
+        assert "Encontrados 60 resultados, mostrando del 1 al 50" in anuncios[-1]
+
+        # 5. Ordenar por fecha (1ª pulsación: más recientes -> chv_01 primero; 2ª pulsación: más antiguos -> chv_60 primero!)
+        frame.ordenar_resultados('date')
+        assert frame.resultados[0]['id'] == 'chv_01'
+        frame.ordenar_resultados('date')
+        assert frame.resultados[0]['id'] == 'chv_60', f"Esperado chv_60 (el más antiguo de los 60), obtenido {frame.resultados[0]['id']}"
+
+        # 6. Original (1ª: restaura 1..50; 2ª: invierte el catálogo completo -> chv_60 primero!)
+        frame.ordenar_resultados('original')
+        assert frame.resultados[0]['id'] == 'chv_01'
+        frame.ordenar_resultados('original')
+        assert frame.resultados[0]['id'] == 'chv_60'
+
+        # 7. Si el usuario pulsa ordenar ANTES de que termine la carga en segundo plano, queda pendiente y se aplica al terminar
+        frame._catalog_complete = False
+        frame._catalog_loading = True
+        frame.last_target_url = 'https://www.youtube.com/@demo'
+        frame.ordenar_resultados('views')
+        assert frame._pending_sort_after_catalog == ('views', True)
+        # Llega el cierre del catálogo
+        frame._on_catalog_chunk_loaded(frame._catalog_generation, [], is_finished=True)
+        assert frame._pending_sort_after_catalog is None
+        assert frame.resultados[0]['id'] == 'chv_55'
+
+    frame._is_shutting_down = True
+    frame.Destroy()
+    print("  -> Ordenación global sobre catálogo completo y paginación local validada con éxito.")
+
+
 if __name__ == '__main__':
     test_gui_init_and_selection()
     test_config_persistence_and_paths()
@@ -1787,6 +1888,7 @@ if __name__ == '__main__':
     test_total_resultados_rango_y_paginacion_ui()
     test_atajos_siguientes_resultados_macos_y_windows()
     test_ordenacion_resultados_y_doble_pulsacion()
+    test_ordenacion_catalogo_completo_canal_y_paginacion_local()
     print("\n[OK] Todas las pruebas de test_ui.py pasaron satisfactoriamente.")
     import os
     os._exit(0)

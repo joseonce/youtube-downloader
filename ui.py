@@ -149,6 +149,13 @@ class MainFrame(
         self.current_engine = ENGINES_MAP[0][0]
         
         self.resultados = []
+        self.resultados_completos = []
+        self._catalog_complete = True
+        self._catalog_loading = False
+        self._catalog_generation = 0
+        self._pending_sort_after_catalog = None
+        self._search_sort_by = None
+        self._search_original_cache = None
         self.cola_descargas = []
         self.cola_reproduccion = []
         self.total_cola = 0

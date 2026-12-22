@@ -573,6 +573,8 @@ class MainLifecycleMixin:
             pass
 
         try:
+            if hasattr(self, '_cancelar_carga_catalogo'):
+                self._cancelar_carga_catalogo()
             self.downloader.request_cancel()
             proc = getattr(self.downloader, '_active_process', None)
             if proc:
