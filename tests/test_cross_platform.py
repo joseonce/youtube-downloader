@@ -295,3 +295,39 @@ def test_macos_updater_uses_ssl_context_and_reports_errors():
         except ssl.SSLCertVerificationError:
             raised = True
         assert raised is True
+
+
+def test_identificar_y_extraer_playlist_urls_con_parametros():
+    import json
+    from media_utils import identificar_tipo_url
+    from downloader import YouTubeDownloader
+
+    u_mobile = "https://m.youtube.com/playlist?list=PLFE86D6B071FA122A"
+    u_desktop = "https://www.youtube.com/playlist?app=desktop&list=PLFE86D6B071FA122A&cbrd=1"
+    assert identificar_tipo_url(u_mobile) == 'playlist'
+    assert identificar_tipo_url(u_desktop) == 'playlist'
+
+    dl = YouTubeDownloader()
+    fake_res = MagicMock()
+    fake_res.returncode = 0
+    fake_res.stdout = json.dumps({
+        '_type': 'playlist',
+        'id': 'PLFE86D6B071FA122A',
+        'title': 'Lista de prueba',
+        'uploader': 'Canal Test',
+        'playlist_count': 42,
+        'webpage_url': 'https://www.youtube.com/playlist?list=PLFE86D6B071FA122A',
+    })
+    fake_res.stderr = ''
+    with patch('downloader_search.get_external_ytdlp_exe', return_value='/usr/bin/yt-dlp'), \
+         patch('downloader_search.subprocess.run', return_value=fake_res) as mock_run:
+        res1 = dl.buscar(u_mobile)
+        res2 = dl.buscar(u_desktop)
+        assert len(res1) == 1 and res1[0]['is_playlist'] is True
+        assert len(res2) == 1 and res2[0]['is_playlist'] is True
+        # Verificar que ambas URLs se normalizaron a la URL canónica de playlist
+        called_urls = [c.args[0][1] for c in mock_run.call_args_list]
+        assert called_urls == [
+            'https://www.youtube.com/playlist?list=PLFE86D6B071FA122A',
+            'https://www.youtube.com/playlist?list=PLFE86D6B071FA122A',
+        ]

@@ -578,7 +578,7 @@ class YouTubeSearchMixin:
 
             clean_url = re.sub(r'/(?:videos|playlists|featured|shorts|community|podcasts)$', '', target_url.rstrip('/'))
 
-        elif is_playlist and 'list=' in clean_url and 'playlist?list=' not in clean_url:
+        elif is_playlist and 'list=' in clean_url:
 
             m = re.search(r'[?&]list=([a-zA-Z0-9_-]+)', clean_url)
 
@@ -634,7 +634,7 @@ class YouTubeSearchMixin:
 
                         errors='replace',
 
-                        timeout=90 if max_results > 100 else 35,
+                        timeout=35,
 
                         env=get_clean_subprocess_env(),
 

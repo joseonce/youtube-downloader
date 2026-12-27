@@ -1,4 +1,19 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.15)
+Fecha: 27 de Diciembre de 2026
+========================================================================
+
+CORRECCIONES EN LA VERSIÓN 1.6.15:
+
+1. Enlaces Directos de Listas de Reproducción y Canales:
+   - Corregido el error "name 'max_results' is not defined" al buscar
+     enlaces directos de listas de reproducción o canales.
+   - Reconocimiento y normalización de enlaces de listas móviles
+     (m.youtube.com/playlist?list=...) y con parámetros adicionales
+     (?app=desktop&list=...&cbrd=1), mostrando un único elemento de lista
+     listo para guardar en Favoritos o abrir con Enter.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.14)
 Fecha: 22 de Diciembre de 2026
 ========================================================================

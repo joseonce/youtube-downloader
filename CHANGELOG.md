@@ -4,6 +4,15 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.15] - 2026-12-27
+
+### Corregido
+- **Búsqueda directa de enlaces de listas de reproducción y canales**:
+  - Resuelto el error `name 'max_results' is not defined` en `extraer_info_contenedor()` (`downloader_search.py`) al pegar URLs de playlists o canales en el cuadro de búsqueda.
+  - Ampliada la detección en `identificar_tipo_url()` (`media_utils.py`) para reconocer URLs de playlist con parámetros intermedios (como `?app=desktop&list=...&cbrd=1`) y URLs móviles (`m.youtube.com/playlist?list=...`), normalizándolas a `https://www.youtube.com/playlist?list=<ID>` y devolviendo un único contenedor de lista en lugar de expandir directamente su contenido.
+
+---
+
 ## [1.6.14] - 2026-12-22
 
 ### Corregido y Mejorado

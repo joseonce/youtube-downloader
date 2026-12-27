@@ -126,7 +126,7 @@ def identificar_tipo_url(texto: str) -> str:
     if '/playlists' in texto:
         return 'canal'
 
-    if 'playlist?list=' in texto or ('list=' in texto and 'watch' in texto):
+    if ('/playlist' in texto and 'list=' in texto) or ('list=' in texto and 'watch' in texto):
         return 'playlist'
 
     if re.search(r'youtube\.com/(@[\w\-\.]+|channel/[\w\-]+|c/[\w\-]+|user/[\w\-]+)(?:/.*)?', texto, re.IGNORECASE):
