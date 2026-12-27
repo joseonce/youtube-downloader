@@ -1,4 +1,18 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.16)
+Fecha: 27 de Diciembre de 2026
+========================================================================
+
+CORRECCIONES EN LA VERSIÓN 1.6.16:
+
+1. Corrección de VoiceOver en macOS (Intel y Apple Silicon):
+   - Corregido el comportamiento por el que abrir el programa en Mac podía
+     activar VoiceOver automáticamente en usuarios videntes.
+   - Sustituida la inicialización de appscript en macOS por una detección
+     100 % pasiva del proceso VoiceOver, manteniendo las locuciones cuando
+     VoiceOver sí está activo.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.15)
 Fecha: 27 de Diciembre de 2026
 ========================================================================

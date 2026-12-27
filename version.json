@@ -1,5 +1,5 @@
 {
-  "version": "1.6.15",
+  "version": "1.6.16",
   "name": "Descargador de YouTube",
   "date": "2026-12-27",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
@@ -7,6 +7,7 @@
   "mac_arm64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-arm64.zip",
   "mac_x86_64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-x86_64.zip",
   "changelog": [
+    "v1.6.16: Corrección en macOS (Intel y Apple Silicon) para evitar que la aplicación active o lance VoiceOver automáticamente en usuarios videntes (eliminada la inicialización de accessible_output2/appscript en Mac y sustituida por detección 100 % pasiva con pgrep).",
     "v1.6.15: Corrección crítica al pegar enlaces directos de listas de reproducción o canales (resuelto el error \"name 'max_results' is not defined\" en extraer_info_contenedor).",
     "v1.6.15: Detección y normalización completa de enlaces de playlists móviles y con parámetros adicionales (como ?app=desktop&list=...&cbrd=1 o m.youtube.com/playlist?list=...) devolviendo un único contenedor de lista listo para guardar en Favoritos o explorar.",
     "v1.6.14: Corrección crítica de certificados SSL (certifi + /etc/ssl/cert.pem) en macOS empaquetado: resuelve la detección y descarga automática de nuevas versiones de la app y la actualización Nightly de yt-dlp sin errores CERTIFICATE_VERIFY_FAILED.",

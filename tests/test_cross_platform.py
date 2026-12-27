@@ -331,3 +331,42 @@ def test_identificar_y_extraer_playlist_urls_con_parametros():
             'https://www.youtube.com/playlist?list=PLFE86D6B071FA122A',
             'https://www.youtube.com/playlist?list=PLFE86D6B071FA122A',
         ]
+
+
+def test_macos_accessibility_never_launches_voiceover():
+    import accessibility
+
+    prev_init = accessibility._initialized
+    prev_spk = accessibility._speaker
+    prev_modo = accessibility._modo_locuciones
+    try:
+        accessibility._initialized = False
+        accessibility._speaker = None
+        accessibility.set_modo_locuciones('auto')
+
+        pgrep_off = MagicMock(returncode=1)
+        pgrep_on = MagicMock(returncode=0)
+
+        with patch.object(sys, 'platform', 'darwin'), \
+             patch('accessibility.subprocess.run', return_value=pgrep_off) as mock_run, \
+             patch('accessibility.subprocess.Popen') as mock_popen:
+            # init_accessibility en macOS NO debe inicializar accessible_output2/appscript
+            assert accessibility.init_accessibility() is None
+            assert accessibility._speaker is None
+            # Con VoiceOver apagado, is_screen_reader_active() es False y speak() no lanza ni VoiceOver ni say
+            assert accessibility.is_screen_reader_active() is False
+            accessibility.speak("Hola prueba", require_focus=False)
+            assert not mock_popen.called
+            assert any('pgrep' in str(c.args[0][0]) for c in mock_run.call_args_list)
+
+        with patch.object(sys, 'platform', 'darwin'), \
+             patch('accessibility.subprocess.run', return_value=pgrep_on), \
+             patch('accessibility.subprocess.Popen') as mock_popen:
+            # Con VoiceOver encendido, sí detecta lector activo y locuta vía say
+            assert accessibility.is_screen_reader_active() is True
+            accessibility.speak("Hola VoiceOver", require_focus=False)
+            assert mock_popen.called
+    finally:
+        accessibility._initialized = prev_init
+        accessibility._speaker = prev_spk
+        accessibility._modo_locuciones = prev_modo

@@ -43,7 +43,24 @@ def is_screen_reader_active() -> bool:
     Retorna False si solo está disponible la síntesis genérica del sistema SAPI5 pero ningún lector activo,
     evitando hablar a personas videntes que no necesitan asistencia de voz.
     """
-    # 1. Comprobar lectores a través de accessible_output2 (excluyendo SAPI/eSpeak genéricos)
+    # 1. En macOS, comprobar VoiceOver de forma 100% pasiva SIN usar accessible_output2/appscript
+    # (appscript.app("voiceover") lanza/activa VoiceOver incluso en usuarios videntes que lo tenían apagado).
+    if sys.platform == 'darwin':
+        pgrep_cmd = '/usr/bin/pgrep' if os.path.exists('/usr/bin/pgrep') else 'pgrep'
+        try:
+            r = subprocess.run([pgrep_cmd, '-x', 'VoiceOver'], capture_output=True, timeout=1.5)
+            return r.returncode == 0
+        except Exception:
+            try:
+                r2 = subprocess.run(
+                    ['defaults', 'read', 'com.apple.universalaccess', 'voiceOverOnOff'],
+                    capture_output=True, text=True, timeout=1.5
+                )
+                return r2.returncode == 0 and r2.stdout.strip() in ('1', 'true', 'YES')
+            except Exception:
+                return False
+
+    # 2. En Windows/Linux, comprobar lectores a través de accessible_output2 (excluyendo SAPI/eSpeak genéricos)
     try:
         global _speaker, _initialized
         if not _initialized:
@@ -59,24 +76,6 @@ def is_screen_reader_active() -> bool:
                         pass
     except Exception:
         pass
-
-    # 2. Comprobar VoiceOver en macOS
-    if sys.platform == 'darwin':
-        try:
-            r = subprocess.run(['pgrep', '-x', 'VoiceOver'], capture_output=True, timeout=1.5)
-            if r.returncode == 0:
-                return True
-        except Exception:
-            pass
-        try:
-            r2 = subprocess.run(
-                ['defaults', 'read', 'com.apple.universalaccess', 'voiceOverOnOff'],
-                capture_output=True, text=True, timeout=1.5
-            )
-            if r2.returncode == 0 and r2.stdout.strip() in ('1', 'true', 'YES'):
-                return True
-        except Exception:
-            pass
 
     # 3. Comprobar Narrador de Windows (Windows Narrator)
     if sys.platform.startswith('win'):
@@ -161,6 +160,12 @@ def init_accessibility():
     global _speaker, _initialized
     if _initialized:
         return _speaker
+    # En macOS no inicializar accessible_output2.outputs.auto.Auto(), ya que instancia
+    # VoiceOver() -> appscript.app("voiceover") y activa VoiceOver automáticamente en Mac.
+    if sys.platform == 'darwin':
+        _speaker = None
+        _initialized = True
+        return None
     try:
         import accessible_output2.outputs.auto
         _speaker = accessible_output2.outputs.auto.Auto()
@@ -210,8 +215,9 @@ def speak(message: str, interrupt: bool = True, require_focus: bool = True):
         try:
             if interrupt and _mac_say_proc is not None and _mac_say_proc.poll() is None:
                 _mac_say_proc.terminate()
+            say_cmd = '/usr/bin/say' if os.path.exists('/usr/bin/say') else 'say'
             _mac_say_proc = subprocess.Popen(
-                ['say', str(message)],
+                [say_cmd, str(message)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )

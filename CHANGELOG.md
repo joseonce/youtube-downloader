@@ -4,6 +4,15 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.16] - 2026-12-27
+
+### Corregido
+- **Activación indeseada de VoiceOver en macOS (Intel y Apple Silicon)**:
+  - Evitada la inicialización de `accessible_output2.outputs.auto.Auto()` en macOS (`accessibility.py`), que invocaba `appscript.app("voiceover")` y activaba VoiceOver automáticamente incluso en usuarios videntes que lo tenían desactivado.
+  - La detección de VoiceOver en macOS pasa a ser 100 % pasiva (`/usr/bin/pgrep -x VoiceOver`), sin abrir ni interactuar con VoiceOver cuando está apagado y manteniendo las locuciones vía `/usr/bin/say` cuando está encendido o en modo «Siempre».
+
+---
+
 ## [1.6.15] - 2026-12-27
 
 ### Corregido
