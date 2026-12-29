@@ -21,20 +21,11 @@ permissions:
 jobs:
   build-macos:
     name: macOS (${{ matrix.arch }})
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only_arch == '' || inputs.only_arch == 'all' || inputs.only_arch == matrix.arch }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            python_arch: arm64
-            runner: macos-26
-            brew_prefix: /opt/homebrew
-          - arch: x86_64
-            python_arch: x64
-            runner: macos-15-intel
-            brew_prefix: /usr/local
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.only_arch == 'arm64' && '[{"arch":"arm64","python_arch":"arm64","runner":"macos-26","brew_prefix":"/opt/homebrew"}]' || github.event_name == 'workflow_dispatch' && inputs.only_arch == 'x86_64' && '[{"arch":"x86_64","python_arch":"x64","runner":"macos-15-intel","brew_prefix":"/usr/local"}]' || '[{"arch":"arm64","python_arch":"arm64","runner":"macos-26","brew_prefix":"/opt/homebrew"},{"arch":"x86_64","python_arch":"x64","runner":"macos-15-intel","brew_prefix":"/usr/local"}]') }}
 
     steps:
       - name: Checkout repository
