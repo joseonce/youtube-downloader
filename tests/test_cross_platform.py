@@ -231,6 +231,23 @@ def test_downloader_total_results_extraction():
     dl._actualizar_total_flat_url({'playlist_count': 158}, [{}] * 25, 'https://www.youtube.com/playlist?list=PL123', 25, 1, False)
     assert dl.last_total_results == 158
 
+    # En búsquedas abiertas (sin playlist_count exacto), no debe asignar estimaciones infladas
+    fake_search_cli = MagicMock()
+    fake_search_cli.returncode = 0
+    fake_search_cli.stdout = json.dumps({
+        '_type': 'playlist',
+        'title': 'ismael serrano',
+        'playlist_count': None,
+        'entries': [{'id': f'vid{i:02d}', 'title': f'T{i}', 'uploader': 'Ch', 'duration': 120} for i in range(25)],
+    })
+    fake_search_cli.stderr = ''
+    with patch('downloader_search.get_external_ytdlp_exe', return_value='/usr/bin/yt-dlp'), \
+         patch('downloader_search.subprocess.run', return_value=fake_search_cli):
+        res_open = dl.buscar('ismael serrano', max_results=25)
+        assert len(res_open) == 25
+        assert dl.last_total_results is None
+        assert dl.last_has_more_results is True
+
 
 def test_parse_views_number_and_timestamp_processing():
     from downloader import YouTubeDownloader

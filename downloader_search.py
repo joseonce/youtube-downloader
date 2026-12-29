@@ -805,15 +805,6 @@ class YouTubeSearchMixin:
         fetch_limit = max_results + fetch_extra
         self.last_fetched_raw_count = None
 
-        # Consultar en paralelo el total aproximado en YouTube (sin añadir latencia)
-        est_holder = [None]
-        est_thread = None
-        if start_index <= 1 and not is_direct_url and engine == 'ytsearch' and search_type in ('video', 'channel', 'playlist'):
-            def _fetch_est():
-                est_holder[0] = self._obtener_total_busqueda_youtube(query, search_type=search_type)
-            est_thread = threading.Thread(target=_fetch_est, daemon=True)
-            est_thread.start()
-
         def _finalizar_busqueda(resultados_proc, info_dict=None):
             if excl_ids or excl_urls:
                 filtrados = []
@@ -843,10 +834,11 @@ class YouTubeSearchMixin:
                     elif len(resultados_proc) < max_results:
                         self.last_total_results = len(resultados_proc)
                         self.last_has_more_results = False
-                    elif est_thread is not None:
-                        est_thread.join(timeout=1.5)
-                        if est_holder[0] is not None and est_holder[0] >= len(resultados_proc):
-                            self.last_total_results = est_holder[0]
+                    else:
+                        # En búsquedas abiertas YouTube solo devuelve estimaciones infladas (estimatedResults);
+                        # no mostrar cifra irreal y mantener el total exacto únicamente en canales y listas.
+                        self.last_total_results = None
+                        self.last_has_more_results = True
             return resultados_proc
 
         # Determinar el término de consulta final
@@ -1189,15 +1181,6 @@ class YouTubeSearchMixin:
                 )
                 with _urlopen(req, timeout=10) as resp:
                     data = json.loads(resp.read().decode('utf-8'))
-
-                est_ym = data.get('estimatedResults')
-                if est_ym is not None:
-                    try:
-                        est_ym_int = int(str(est_ym).replace('.', '').replace(',', '').strip())
-                        if est_ym_int > 0:
-                            self.last_total_results = est_ym_int
-                    except Exception:
-                        pass
 
                 sections = data.get('contents', {}).get('tabbedSearchResultsRenderer', {}).get('tabs', [{}])[0].get('tabRenderer', {}).get('content', {}).get('sectionListRenderer', {}).get('contents', [])
                 items_raw = []

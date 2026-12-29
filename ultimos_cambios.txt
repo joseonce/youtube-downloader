@@ -1,4 +1,18 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.17)
+Fecha: 29 de Diciembre de 2026
+========================================================================
+
+MEJORAS EN LA VERSIÓN 1.6.17:
+
+1. Conteo de resultados más claro y realista:
+   - Eliminada la cifra estimada inflada de YouTube en búsquedas abiertas
+     (que devolvía millones de resultados irreales). Ahora indica
+     "Mostrando resultados del 1 al 25 (hay más disponibles)".
+   - Se mantiene el total real exacto en canales y listas de reproducción
+     ("Encontrados X resultados, mostrando del 1 al 25").
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.16)
 Fecha: 27 de Diciembre de 2026
 ========================================================================

@@ -4,6 +4,15 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.17] - 2026-12-29
+
+### Mejorado
+- **Conteo de resultados preciso en búsquedas abiertas, canales y listas**:
+  - Eliminado el uso de la estimación inflada (`estimatedResults`) de YouTube y YouTube Music en búsquedas abiertas (donde devolvía millones de resultados irreales para cualquier término).
+  - En búsquedas abiertas con paginación ahora muestra «Mostrando resultados del 1 al 25 (hay más disponibles)» (o el conteo exacto si hay menos resultados que el límite), manteniendo el total real exacto («Encontrados X resultados, mostrando del 1 al 25») en canales y listas de reproducción.
+
+---
+
 ## [1.6.16] - 2026-12-27
 
 ### Corregido
