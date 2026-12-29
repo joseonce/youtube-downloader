@@ -7,6 +7,10 @@ on:
         description: "Tag de Release de GitHub donde adjuntar los ZIP de macOS (ej. v1.6.9). Dejar vacío si solo se desea generar artefactos."
         required: false
         default: ""
+      only_arch:
+        description: "Arquitectura a compilar manualmente (all, arm64, x86_64)."
+        required: false
+        default: "all"
   push:
     tags:
       - "v*"
@@ -17,6 +21,7 @@ permissions:
 jobs:
   build-macos:
     name: macOS (${{ matrix.arch }})
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only_arch == '' || inputs.only_arch == 'all' || inputs.only_arch == matrix.arch }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -24,7 +29,7 @@ jobs:
         include:
           - arch: arm64
             python_arch: arm64
-            runner: macos-15
+            runner: macos-26
             brew_prefix: /opt/homebrew
           - arch: x86_64
             python_arch: x64
@@ -44,30 +49,29 @@ jobs:
       - name: Install native macOS dependencies (mpv & ffmpeg)
         run: |
           echo "Arch: $(uname -m), Brew: ${{ matrix.brew_prefix }}"
-          if [ "${{ matrix.arch }}" = "arm64" ]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install mpv ffmpeg
-          else
-            # En macOS 15 Intel, Homebrew dejó de publicar bottles x86_64 para mpv/ffmpeg (compilaría >1h).
-            # Usamos static-ffmpeg para ffmpeg y las dylibs universales libmpv de IINA (x86_64 nativo) en segundos.
-            python -m pip install --upgrade pip static-ffmpeg
-            mkdir -p bin resources/mpv
-            python -c "import static_ffmpeg, shutil; static_ffmpeg.add_paths(); p=shutil.which('ffmpeg'); assert p; shutil.copy2(p, 'bin/ffmpeg')"
-            chmod +x bin/ffmpeg
-            curl -fL "https://github.com/iina/iina/releases/download/v1.5.2/IINA.v1.5.2.dmg" -o /tmp/iina.dmg
-            hdiutil attach /tmp/iina.dmg -nobrowse -readonly -mountpoint /tmp/iina_mnt
-            cp -R /tmp/iina_mnt/IINA.app/Contents/Frameworks/*.dylib resources/mpv/
-            hdiutil detach /tmp/iina_mnt || true
-            rm -f /tmp/iina.dmg
-            # Asegurar que todas las dylibs resuelvan dependencias con @loader_path tanto en pruebas como en Contents/Frameworks
-            for f in resources/mpv/*.dylib; do
-              if [ -f "$f" ] && [ ! -L "$f" ]; then
-                install_name_tool -add_rpath "@loader_path" "$f" 2>/dev/null || true
-                codesign --force --sign - "$f" 2>/dev/null || true
-              fi
-            done
-            ln -sf libmpv.2.dylib resources/mpv/libmpv.dylib
-            ls -lh resources/mpv/libmpv* bin/ffmpeg
-          fi
+          # Usar static-ffmpeg y las dylibs universales (arm64 + x86_64) de libmpv de IINA 1.5.2:
+          # evita cuellos de botella de Homebrew en macOS 15 Intel y garantiza retrocompatibilidad
+          # en macOS 13/14/15/26 cuando se compila en runners macos-26 (Apple Silicon).
+          python -m pip install --upgrade pip static-ffmpeg
+          mkdir -p bin resources/mpv
+          python -c "import static_ffmpeg, shutil; static_ffmpeg.add_paths(); p=shutil.which('ffmpeg'); assert p; shutil.copy2(p, 'bin/ffmpeg')"
+          chmod +x bin/ffmpeg
+          ./bin/ffmpeg -version | head -n 2
+          curl -fL "https://github.com/iina/iina/releases/download/v1.5.2/IINA.v1.5.2.dmg" -o /tmp/iina.dmg
+          hdiutil attach /tmp/iina.dmg -nobrowse -readonly -mountpoint /tmp/iina_mnt
+          cp -R /tmp/iina_mnt/IINA.app/Contents/Frameworks/*.dylib resources/mpv/
+          hdiutil detach /tmp/iina_mnt || true
+          rm -f /tmp/iina.dmg
+          # Asegurar que todas las dylibs resuelvan dependencias con @loader_path tanto en pruebas como en Contents/Frameworks
+          for f in resources/mpv/*.dylib; do
+            if [ -f "$f" ] && [ ! -L "$f" ]; then
+              install_name_tool -add_rpath "@loader_path" "$f" 2>/dev/null || true
+              codesign --force --sign - "$f" 2>/dev/null || true
+            fi
+          done
+          ln -sf libmpv.2.dylib resources/mpv/libmpv.dylib
+          file resources/mpv/libmpv.2.dylib bin/ffmpeg
+          ls -lh resources/mpv/libmpv* bin/ffmpeg
 
       - name: Install Python dependencies
         run: |
