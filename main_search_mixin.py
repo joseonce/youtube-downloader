@@ -1152,6 +1152,14 @@ class MainSearchMixin:
         threading.Thread(target=_worker, daemon=True).start()
 
     def ejecutar_busqueda_playlist_videos(self, playlist_url, playlist_title=""):
+        u_clean = (playlist_url or '').strip()
+        if (
+            'music.youtube.com/browse/MPREb_' in u_clean
+            or 'music.youtube.com/browse/OLAK5uy_' in u_clean
+            or u_clean.startswith('MPREb_')
+        ):
+            self.ejecutar_busqueda_album_canciones(u_clean, album_title=playlist_title)
+            return
         if self.is_searching:
             return
         if hasattr(self, 'resultados') and self.resultados:
@@ -1257,6 +1265,70 @@ class MainSearchMixin:
                 total_res = getattr(self.downloader, 'last_total_results', None)
                 has_more = getattr(self.downloader, 'last_has_more_results', None)
                 wx.CallAfter(self._on_search_completed, resultados, f"Canciones de {album_nombre}", False, total_res, has_more)
+            except Exception as e:
+                wx.CallAfter(self._on_search_error, str(e))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def ejecutar_busqueda_artista_albumes(self, artist_name, artist_id=""):
+        if self.is_searching:
+            return
+        if hasattr(self, 'resultados') and self.resultados:
+            self._pending_nav_state = self._capturar_estado_navegacion()
+        max_results = int(self.config.get('max_results', 100))
+        if max_results < 100:
+            max_results = 100
+        self._cancelar_carga_catalogo()
+        self.resultados_completos = []
+        self._catalog_complete = True
+        self._search_sort_by = None
+        self._search_original_cache = None
+        self.is_searching = True
+        artista_limpio = re.sub(r'\s*-\s*(Topic|Tema)$', '', str(artist_name or '')).strip()
+        self.last_search_query = artista_limpio or artist_id
+        self.last_search_kind = 'artista_albumes'
+        self.last_target_url = artist_id or artista_limpio
+        self.current_playlist_title = artista_limpio or "Artista"
+        self.next_start_index = 1
+        self.last_total_results = None
+        self.last_has_more_results = None
+        self.last_search_type = 'music'
+
+        if hasattr(self, 'choice_tipo_busqueda'):
+            self.choice_tipo_busqueda.SetSelection(3)
+            if hasattr(self, 'on_tipo_busqueda_changed'):
+                self.on_tipo_busqueda_changed()
+
+        if hasattr(self, 'txt_busqueda'):
+            disp_txt = f"{artista_limpio} (Álbumes)" if artista_limpio else artist_id
+            self.txt_busqueda.SetValue(disp_txt)
+
+        self.btn_buscar.Enable(False)
+        self.btn_siguientes.Enable(False)
+        if hasattr(self, 'item_siguientes'):
+            self.item_siguientes.Enable(False)
+        accessibility.silence()
+        accessibility.speak("Buscando.", interrupt=True)
+        if hasattr(self, 'status_bar') and self.status_bar:
+            self.status_bar.SetStatusText("Buscando...", 0)
+        lbl_art = f" de '{artista_limpio}'" if artista_limpio else ""
+        self.lbl_progreso_detalle.SetLabel(f"Cargando álbumes{lbl_art}...")
+        sound_manager.start_waiting_sound(interval=1.2)
+
+        def _worker():
+            try:
+                resultados = self.downloader.buscar_albumes_artista(
+                    artista_limpio,
+                    artist_id=artist_id,
+                    max_results=max_results
+                )
+                detected = getattr(self.downloader, 'last_container_title', '')
+                if detected:
+                    self.current_playlist_title = detected
+                art_nombre = self.current_playlist_title or artista_limpio or "el artista"
+                total_res = getattr(self.downloader, 'last_total_results', None)
+                has_more = getattr(self.downloader, 'last_has_more_results', None)
+                wx.CallAfter(self._on_search_completed, resultados, f"Álbumes de {art_nombre}", False, total_res, has_more)
             except Exception as e:
                 wx.CallAfter(self._on_search_error, str(e))
 
@@ -1565,6 +1637,7 @@ class MainSearchMixin:
         es_contenedor_paginable = getattr(self, 'last_search_kind', '') in ('canal_videos', 'canal_playlists', 'playlist_videos')
         es_video_directo = (not es_contenedor_paginable) and (tipo_query == 'video')
         es_album = (getattr(self, 'last_search_kind', '') == 'album_canciones')
+        es_lista_albumes = (getattr(self, 'last_search_kind', '') == 'artista_albumes')
 
         if total_resultados is not None:
             self.last_total_results = max(int(total_resultados), num)
@@ -1572,7 +1645,7 @@ class MainSearchMixin:
             self.last_total_results = None
         self.last_has_more_results = has_more_results
 
-        if es_video_directo or es_album:
+        if es_video_directo or es_album or es_lista_albumes:
             puede_paginar = False
         elif self.last_total_results is not None:
             puede_paginar = (num < self.last_total_results)
@@ -1606,6 +1679,15 @@ class MainSearchMixin:
                 status_msg = f"Encontrados {num} canales, mostrando del 1 al {num}. Pulsa Enter en uno para ver sus vídeos."
                 detalle_msg = "Pulsa Enter o Doble Clic en un canal para ver sus vídeos."
                 lbl_info = f"&Lista de resultados (encontrados {num}, mostrando del 1 al {num}):"
+        elif es_lista_albumes:
+            if num == 1:
+                status_msg = f"Álbum encontrado: {resultados[0].get('title', '')}. Pulsa Enter para ver sus canciones."
+                detalle_msg = "Encontrado 1 álbum. Pulsa Enter o Doble Clic para ver sus canciones o Descargar para bajarlo completo."
+                lbl_info = "&Lista de resultados (1 álbum encontrado):"
+            else:
+                status_msg = f"Encontrados {num} álbumes, mostrando del 1 al {num}. Pulsa Enter en uno para ver sus canciones."
+                detalle_msg = f"Mostrando {num} álbumes. Pulsa Enter o Doble Clic en un álbum para ver sus canciones o Descargar para bajarlo completo."
+                lbl_info = f"&Lista de resultados ({num} álbumes encontrados):"
         elif hay_playlists:
             if num == 1:
                 status_msg = f"Lista obtenida: {resultados[0].get('title', '')}. Pulsa Enter para ver sus vídeos."

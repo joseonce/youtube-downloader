@@ -1462,6 +1462,7 @@ class YouTubeSearchMixin:
 
             nombre_album = album_title or ""
             artista_album = artist_name or ""
+            artist_id_album = ""
             year_album = ""
 
             two_col = data.get('contents', {}).get('twoColumnBrowseResultsRenderer', {})
@@ -1475,10 +1476,19 @@ class YouTubeSearchMixin:
                     if hdr:
                         if not nombre_album:
                             nombre_album = hdr.get('title', {}).get('runs', [{}])[0].get('text', '')
-                        if not artista_album:
-                            st_runs = hdr.get('straplineTextOne', {}).get('runs', [])
-                            if st_runs:
+                        st_runs = hdr.get('straplineTextOne', {}).get('runs', [])
+                        if st_runs:
+                            if not artista_album:
                                 artista_album = st_runs[0].get('text', '')
+                            for sr_art in st_runs:
+                                b_ep = sr_art.get('navigationEndpoint', {}).get('browseEndpoint', {})
+                                bid_art = b_ep.get('browseId', '')
+                                ptype_art = (b_ep.get('browseEndpointContextSupportedConfigs', {})
+                                             .get('browseEndpointContextMusicConfig', {})
+                                             .get('pageType'))
+                                if bid_art and (ptype_art == 'MUSIC_PAGE_TYPE_ARTIST' or bid_art.startswith('UC')):
+                                    artist_id_album = bid_art
+                                    break
                         sub_runs = hdr.get('subtitle', {}).get('runs', [])
                         for sr in sub_runs:
                             stxt = sr.get('text', '').strip()
@@ -1592,6 +1602,7 @@ class YouTubeSearchMixin:
                     'is_music': True,
                     'tipo_item': 'music',
                     'artist': artista_track,
+                    'artist_id': artist_id_album,
                     'album': nombre_album,
                     'album_id': browse_id,
                     'year': year_album,
@@ -1606,6 +1617,269 @@ class YouTubeSearchMixin:
             logger.warning(f"Error al obtener canciones del álbum {browse_id}: {e}")
             query_fallback = f"{artist_name} {album_title or target}".strip()
             return self._buscar_youtube_music_innertube(query_fallback, max_results=max_results, start_index=1)
+
+    def buscar_albumes_artista(self, artist_name: str, artist_id: str = "", max_results: int = 100) -> list:
+        """
+        Obtiene los álbumes de un artista en YouTube Music usando Innertube WEB_REMIX.
+        1. Si dispone de artist_id (UC...) o lo resuelve buscando el artista, consulta su página
+           oficial (/youtubei/v1/browse) y expande 'Álbumes' (y 'Singles y EPs' si no hubiera álbumes).
+        2. Si no obtiene resultados desde el perfil del artista, recurre a búsqueda filtrada de álbumes.
+        """
+        self._cancel_requested = False
+        self.last_total_results = None
+        self.last_has_more_results = False
+
+        artista_limpio = re.sub(r'\s*-\s*(Topic|Tema)$', '', str(artist_name or '')).strip()
+        target_artist_id = (artist_id or '').strip()
+        if not target_artist_id.startswith('UC'):
+            target_artist_id = ''
+
+        context = {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": "1.20231201.00.00",
+                "hl": "es",
+                "gl": "ES"
+            }
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+        }
+
+        def _post_ym(endpoint, body_dict):
+            req = urllib.request.Request(
+                f"https://music.youtube.com/youtubei/v1/{endpoint}",
+                data=json.dumps(body_dict).encode('utf-8'),
+                headers=headers
+            )
+            with _urlopen(req, timeout=12) as resp:
+                return json.loads(resp.read().decode('utf-8'))
+
+        # 1. Resolver browseId (UC...) del artista si no lo teníamos
+        if not target_artist_id and artista_limpio:
+            try:
+                data_art = _post_ym("search", {
+                    "context": context,
+                    "query": artista_limpio,
+                    "params": "EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+                })
+                secs = (data_art.get('contents', {})
+                        .get('tabbedSearchResultsRenderer', {})
+                        .get('tabs', [{}])[0]
+                        .get('tabRenderer', {})
+                        .get('content', {})
+                        .get('sectionListRenderer', {})
+                        .get('contents', []))
+                first_uc = ''
+                artist_low = artista_limpio.lower()
+                for sec in secs:
+                    for it in sec.get('musicShelfRenderer', {}).get('contents', []):
+                        r_it = it.get('musicResponsiveListItemRenderer', {})
+                        bid = r_it.get('navigationEndpoint', {}).get('browseEndpoint', {}).get('browseId', '')
+                        if not bid.startswith('UC'):
+                            continue
+                        if not first_uc:
+                            first_uc = bid
+                        fcols = r_it.get('flexColumns', [])
+                        tit_a = ''
+                        if fcols:
+                            runs0 = fcols[0].get('musicResponsiveListItemFlexColumnRenderer', {}).get('text', {}).get('runs', [])
+                            tit_a = ''.join(x.get('text', '') for x in runs0).strip()
+                        if tit_a.lower() == artist_low:
+                            target_artist_id = bid
+                            break
+                    if target_artist_id:
+                        break
+                if not target_artist_id and first_uc:
+                    target_artist_id = first_uc
+            except Exception as e:
+                logger.warning(f"Error resolviendo browseId del artista '{artista_limpio}': {e}")
+
+        resultados = []
+        seen_ids = set()
+        nombre_artista_canon = artista_limpio
+
+        def _append_album(album_title, browse_id, artist_lbl, subtitle_text):
+            if not browse_id or browse_id in seen_ids:
+                return
+            if not (browse_id.startswith('MPREb_') or browse_id.startswith('OLAK5uy_')):
+                return
+            seen_ids.add(browse_id)
+
+            year_str = ""
+            m_yr = re.search(r'\b(19\d\d|20\d\d)\b', str(subtitle_text or ''))
+            if m_yr:
+                year_str = m_yr.group(1)
+
+            ts_alb = None
+            if year_str and year_str.isdigit():
+                try:
+                    ts_alb = int(datetime(int(year_str), 1, 1, tzinfo=timezone.utc).timestamp())
+                except Exception:
+                    ts_alb = None
+
+            idx = len(resultados) + 1
+            art_final = artist_lbl or nombre_artista_canon or 'YouTube Music'
+            sub_clean = str(subtitle_text or '').strip()
+            tipo_lbl = 'Álbum'
+            if 'ep' in sub_clean.lower() and 'álbum' not in sub_clean.lower() and 'album' not in sub_clean.lower():
+                tipo_lbl = 'EP'
+            elif 'sencillo' in sub_clean.lower() or 'single' in sub_clean.lower():
+                tipo_lbl = 'Single'
+
+            resultados.append({
+                'index': idx,
+                'orig_index': idx,
+                'id': browse_id,
+                'title': album_title or 'Álbum sin título',
+                'channel': art_final,
+                'channel_url': f"https://music.youtube.com/channel/{target_artist_id}" if target_artist_id else f"https://music.youtube.com/browse/{browse_id}",
+                'duration_seconds': 0,
+                'duration': tipo_lbl,
+                'views': year_str or '--',
+                'view_count': 0,
+                'timestamp': ts_alb,
+                'upload_date': f"{year_str}0101" if (year_str and year_str.isdigit()) else '',
+                'url': f"https://music.youtube.com/browse/{browse_id}",
+                'description': f"Artista: {art_final}\n{tipo_lbl}: {album_title}" + (f"\nAño: {year_str}" if year_str else ""),
+                'is_playlist': True,
+                'is_channel': False,
+                'is_music': True,
+                'is_album': True,
+                'tipo_item': 'album',
+                'artist': art_final,
+                'artist_id': target_artist_id,
+                'album': '',
+                'album_id': browse_id,
+                'year': year_str,
+                'track': '',
+                'selected': False,
+            })
+
+        def _extract_two_row(tr_item, fallback_artist):
+            tr = tr_item.get('musicTwoRowItemRenderer', {})
+            if not tr:
+                return
+            tit = ''.join(x.get('text', '') for x in tr.get('title', {}).get('runs', [])).strip()
+            sub = ''.join(x.get('text', '') for x in tr.get('subtitle', {}).get('runs', [])).strip()
+            bid = tr.get('navigationEndpoint', {}).get('browseEndpoint', {}).get('browseId', '')
+            _append_album(tit, bid, fallback_artist, sub)
+
+        # 2. Consultar página del artista y extraer su estantería de Álbumes (completa vía moreContentButton si existe)
+        if target_artist_id:
+            try:
+                b_art = _post_ym("browse", {"context": context, "browseId": target_artist_id})
+                hdr_art = b_art.get('header', {}).get('musicImmersiveHeaderRenderer', {}) or b_art.get('header', {}).get('musicVisualHeaderRenderer', {})
+                if hdr_art:
+                    tit_hdr = ''.join(x.get('text', '') for x in hdr_art.get('title', {}).get('runs', [])).strip()
+                    if tit_hdr:
+                        nombre_artista_canon = tit_hdr
+
+                tabs = b_art.get('contents', {}).get('singleColumnBrowseResultsRenderer', {}).get('tabs', [])
+                if not tabs:
+                    tabs = b_art.get('contents', {}).get('twoColumnBrowseResultsRenderer', {}).get('tabs', [])
+                sec_list = []
+                if tabs:
+                    sec_list = tabs[0].get('tabRenderer', {}).get('content', {}).get('sectionListRenderer', {}).get('contents', [])
+
+                album_shelves = []
+                single_shelves = []
+                for sec in sec_list:
+                    car = sec.get('musicCarouselShelfRenderer', {})
+                    if not car:
+                        continue
+                    chdr = car.get('header', {}).get('musicCarouselShelfBasicHeaderRenderer', {})
+                    stitle = ''.join(x.get('text', '') for x in chdr.get('title', {}).get('runs', [])).strip().lower()
+                    if 'álbum' in stitle or 'album' in stitle:
+                        album_shelves.append(car)
+                    elif 'single' in stitle or 'sencill' in stitle or 'ep' in stitle:
+                        single_shelves.append(car)
+
+                target_shelves = album_shelves if album_shelves else single_shelves
+                for car in target_shelves:
+                    chdr = car.get('header', {}).get('musicCarouselShelfBasicHeaderRenderer', {})
+                    more_ep = (chdr.get('moreContentButton', {})
+                               .get('buttonRenderer', {})
+                               .get('navigationEndpoint', {})
+                               .get('browseEndpoint', {}))
+                    more_bid = more_ep.get('browseId', '')
+                    more_params = more_ep.get('params', '')
+                    got_more = False
+                    if more_bid:
+                        try:
+                            body_more = {"context": context, "browseId": more_bid}
+                            if more_params:
+                                body_more["params"] = more_params
+                            b_more = _post_ym("browse", body_more)
+                            mtabs = b_more.get('contents', {}).get('singleColumnBrowseResultsRenderer', {}).get('tabs', [])
+                            if not mtabs:
+                                mtabs = b_more.get('contents', {}).get('twoColumnBrowseResultsRenderer', {}).get('tabs', [])
+                            if mtabs:
+                                msec = mtabs[0].get('tabRenderer', {}).get('content', {}).get('sectionListRenderer', {}).get('contents', [])
+                                for ms in msec:
+                                    grid = ms.get('gridRenderer', {})
+                                    if grid:
+                                        for gi in grid.get('items', []):
+                                            if len(resultados) >= max_results:
+                                                break
+                                            _extract_two_row(gi, nombre_artista_canon)
+                                            got_more = True
+                                    mshelf = ms.get('musicShelfRenderer', {})
+                                    if mshelf:
+                                        for si in mshelf.get('contents', []):
+                                            if len(resultados) >= max_results:
+                                                break
+                                            r_it = si.get('musicResponsiveListItemRenderer', {})
+                                            bid = r_it.get('navigationEndpoint', {}).get('browseEndpoint', {}).get('browseId', '')
+                                            fcols = r_it.get('flexColumns', [])
+                                            tit = ''.join(x.get('text', '') for x in fcols[0].get('musicResponsiveListItemFlexColumnRenderer', {}).get('text', {}).get('runs', [])).strip() if fcols else ''
+                                            sub = ''.join(x.get('text', '') for x in fcols[1].get('musicResponsiveListItemFlexColumnRenderer', {}).get('text', {}).get('runs', [])).strip() if len(fcols) > 1 else ''
+                                            _append_album(tit, bid, nombre_artista_canon, sub)
+                                            got_more = True
+                        except Exception as e_m:
+                            logger.warning(f"Error expandiendo álbumes del artista {more_bid}: {e_m}")
+
+                    if not got_more:
+                        for c_it in car.get('contents', []):
+                            if len(resultados) >= max_results:
+                                break
+                            _extract_two_row(c_it, nombre_artista_canon)
+            except Exception as e:
+                logger.warning(f"Error consultando álbumes del artista {target_artist_id}: {e}")
+
+        # 3. Respaldo: búsqueda filtrada de álbumes en YouTube Music si el perfil no devolvió álbumes
+        if not resultados and artista_limpio:
+            try:
+                data_fb = _post_ym("search", {
+                    "context": context,
+                    "query": artista_limpio,
+                    "params": "EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+                })
+                secs_fb = (data_fb.get('contents', {})
+                           .get('tabbedSearchResultsRenderer', {})
+                           .get('tabs', [{}])[0]
+                           .get('tabRenderer', {})
+                           .get('content', {})
+                           .get('sectionListRenderer', {})
+                           .get('contents', []))
+                for sec in secs_fb:
+                    for it in sec.get('musicShelfRenderer', {}).get('contents', []):
+                        if len(resultados) >= max_results:
+                            break
+                        r_it = it.get('musicResponsiveListItemRenderer', {})
+                        bid = r_it.get('navigationEndpoint', {}).get('browseEndpoint', {}).get('browseId', '')
+                        fcols = r_it.get('flexColumns', [])
+                        tit = ''.join(x.get('text', '') for x in fcols[0].get('musicResponsiveListItemFlexColumnRenderer', {}).get('text', {}).get('runs', [])).strip() if fcols else ''
+                        sub = ''.join(x.get('text', '') for x in fcols[1].get('musicResponsiveListItemFlexColumnRenderer', {}).get('text', {}).get('runs', [])).strip() if len(fcols) > 1 else ''
+                        _append_album(tit, bid, nombre_artista_canon, sub)
+            except Exception as e_fb:
+                logger.warning(f"Error en búsqueda respaldo de álbumes de '{artista_limpio}': {e_fb}")
+
+        self.last_container_title = nombre_artista_canon or artista_limpio
+        self.last_total_results = len(resultados)
+        self.last_has_more_results = False
+        return resultados
 
     def _extraer_videos_canal_musica(self, channel_url_or_base: str, max_results: int = 25, start_index: int = 1, channel_title: str = ''):
 
@@ -1909,7 +2183,7 @@ class YouTubeSearchMixin:
 
     def buscar_playlist_videos(self, playlist_url: str, max_results: int = 100, start_index: int = 1):
 
-        """Extrae los vídeos de una lista de reproducción."""
+        """Extrae los vídeos de una lista de reproducción (o canciones de un álbum de YouTube Music)."""
 
         self._cancel_requested = False
 
@@ -1917,7 +2191,15 @@ class YouTubeSearchMixin:
             self.last_total_results = None
             self.last_has_more_results = None
 
-        return self._extraer_flat_url(playlist_url.strip(), max_results=max_results, is_playlist_list=False, query=playlist_url, start_index=start_index)
+        u_clean = (playlist_url or '').strip()
+        if (
+            'music.youtube.com/browse/MPREb_' in u_clean
+            or 'music.youtube.com/browse/OLAK5uy_' in u_clean
+            or u_clean.startswith('MPREb_')
+        ):
+            return self.buscar_album_canciones(u_clean, max_results=max_results)
+
+        return self._extraer_flat_url(u_clean, max_results=max_results, is_playlist_list=False, query=playlist_url, start_index=start_index)
 
 
 

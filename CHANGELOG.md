@@ -4,6 +4,16 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.18] - 2026-12-30
+
+### Añadido
+- **Opción «Álbumes del mismo artista» en YouTube Music**:
+  - Nueva acción *Álbumes del mismo artista* en el menú contextual de canciones y álbumes de YouTube Music (`main_list_events_mixin.py`), junto a *Canciones del mismo artista* y *Canciones del mismo álbum*.
+  - Extracción completa de la discografía oficial del artista vía Innertube (`buscar_albumes_artista` en `downloader_search.py`), incluyendo año y marca temporal para ordenar por fecha.
+  - Menú contextual adaptado para ítems de álbum (*Ver canciones de este álbum*, *Descargar todas las canciones de este álbum*, *Añadir canciones de este álbum a la cola*, *Canciones del mismo artista*, *Álbumes del mismo artista*, Favoritos), con apertura directa al pulsar Enter/Ctrl+P y soporte completo de descarga (`Ctrl+D`), cola (`Ctrl+Q`) y Favoritos.
+
+---
+
 ## [1.6.17] - 2026-12-29
 
 ### Mejorado

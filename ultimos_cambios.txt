@@ -1,4 +1,18 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.18)
+Fecha: 30 de Diciembre de 2026
+========================================================================
+
+NOVEDADES EN LA VERSIÓN 1.6.18:
+
+1. Álbumes del mismo artista en YouTube Music:
+   - Añadida la opción "Álbumes del mismo artista" en el menú contextual
+     de YouTube Music (tanto en canciones como en álbumes).
+   - Muestra todos los álbumes del artista con su año (ordenables por fecha)
+     y permite abrir sus canciones con Enter, descargar el álbum completo
+     con Ctrl+D, añadirlo a la cola con Ctrl+Q o guardarlo en Favoritos.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.17)
 Fecha: 29 de Diciembre de 2026
 ========================================================================

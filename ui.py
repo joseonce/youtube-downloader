@@ -448,6 +448,8 @@ class MainFrame(
         """Retorna (tipo_str, tag_accesible, image_idx) para un elemento."""
         if item.get('is_fav_list') or item.get('tipo_item') == 'fav_list':
             return 'fav_list', '[Lista]', getattr(self, 'IMG_IDX_PLAYLIST', 0)
+        if item.get('is_album') or item.get('tipo_item') == 'album':
+            return 'album', '[Álbum]', getattr(self, 'IMG_IDX_PLAYLIST', 0)
         tipo = detectar_tipo_elemento(item)
         if tipo == 'channel':
             return 'channel', '[Canal]', getattr(self, 'IMG_IDX_CHANNEL', 0)

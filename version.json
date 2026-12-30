@@ -1,12 +1,13 @@
 {
-  "version": "1.6.17",
+  "version": "1.6.18",
   "name": "Descargador de YouTube",
-  "date": "2026-12-29",
+  "date": "2026-12-30",
   "url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader.zip",
   "fallback_url": "https://buscaapps.com/youtube/YouTubeDownloader.zip",
   "mac_arm64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-arm64.zip",
   "mac_x86_64_url": "https://github.com/joseonce/youtube-downloader/releases/latest/download/YouTubeDownloader-macOS-x86_64.zip",
   "changelog": [
+    "v1.6.18: Nueva opción 'Álbumes del mismo artista' en el menú contextual de YouTube Music (tanto en canciones como en álbumes): obtiene la discografía completa del artista desde Innertube con año y ordenación por fecha, permitiendo abrir las canciones de cada álbum con Enter, descargarlo completo con Ctrl+D o añadirlo a la cola con Ctrl+Q.",
     "v1.6.17: Eliminada la cifra estimada e inflada de YouTube en búsquedas abiertas (ej. millones de resultados): ahora anuncia 'Mostrando resultados del 1 al 25 (hay más disponibles)' y mantiene el conteo total exacto únicamente en canales y listas de reproducción.",
     "v1.6.16: Corrección en macOS (Intel y Apple Silicon) para evitar que la aplicación active o lance VoiceOver automáticamente en usuarios videntes (eliminada la inicialización de accessible_output2/appscript en Mac y sustituida por detección 100 % pasiva con pgrep).",
     "v1.6.15: Corrección crítica al pegar enlaces directos de listas de reproducción o canales (resuelto el error \"name 'max_results' is not defined\" en extraer_info_contenedor).",

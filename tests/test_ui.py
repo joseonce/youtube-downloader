@@ -1079,18 +1079,50 @@ def test_menu_contextual_youtube_music_adaptativo():
     frame.on_context_menu(evt)
 
     assert any('Canciones del mismo artista' in l for l in menu_labels), f"Falta Canciones del mismo artista: {menu_labels}"
+    assert any('Álbumes del mismo artista' in l for l in menu_labels), f"Falta Álbumes del mismo artista: {menu_labels}"
     assert any('Canciones del mismo álbum' in l for l in menu_labels), f"Falta Canciones del mismo álbum: {menu_labels}"
     assert any('Copiar enlace del artista' in l for l in menu_labels), f"Falta Copiar enlace del artista: {menu_labels}"
     assert not any('vídeos del canal' in l for l in menu_labels), f"No debe tener vídeos del canal: {menu_labels}"
 
-    # Probar que las funciones de búsqueda de artista y álbum ejecutan correctamente sin excepción
+    # Probar que las funciones de búsqueda de artista, álbumes del artista y álbum ejecutan correctamente sin excepción
     frame.mostrar_canciones_mismo_artista(music_item)
     assert frame.txt_busqueda.GetValue() == "Juan Pardo"
     assert frame.choice_tipo_busqueda.GetSelection() == 3
 
+    from unittest.mock import patch
+    with patch.object(frame, 'ejecutar_busqueda_artista_albumes') as mock_alb_art:
+        frame.mostrar_albumes_mismo_artista(music_item)
+        assert mock_alb_art.called
+        assert mock_alb_art.call_args.args[0] == "Juan Pardo"
+
     frame.mostrar_canciones_mismo_album(music_item)
     assert "Juan Pardo" in frame.txt_busqueda.GetValue() and "Qué Tienes en la Cama" in frame.txt_busqueda.GetValue()
     assert frame.choice_tipo_busqueda.GetSelection() == 3
+
+    # Caso 1b: Item Álbum de YouTube Music (menú contextual específico de álbum)
+    menu_labels.clear()
+    album_item = {
+        'id': 'MPREb_zoCGxWcfuQK',
+        'title': 'Ismael Serrano. Sinfónico',
+        'channel': 'Ismael Serrano',
+        'url': 'https://music.youtube.com/browse/MPREb_zoCGxWcfuQK',
+        'duration': 'Álbum',
+        'is_playlist': True,
+        'is_music': True,
+        'is_album': True,
+        'tipo_item': 'album',
+        'artist': 'Ismael Serrano',
+        'artist_id': 'UCnHmjmWw3Ry79pgIsBiKtfA',
+        'album_id': 'MPREb_zoCGxWcfuQK',
+        'year': '2024',
+    }
+    frame.resultados = [album_item]
+    frame.lista_resultados.DeleteAllItems()
+    frame.lista_resultados.InsertItem(0, album_item['title'])
+    frame.lista_resultados.Select(0)
+    frame.on_context_menu(evt)
+    assert any('Ver canciones de este álbum' in l for l in menu_labels), f"Falta Ver canciones de este álbum: {menu_labels}"
+    assert any('Álbumes del mismo artista' in l for l in menu_labels), f"Falta Álbumes del mismo artista en menú de álbum: {menu_labels}"
 
     # Caso 2: Item Vídeo convencional
     frame.choice_tipo_busqueda.SetSelection(0)
@@ -1113,6 +1145,7 @@ def test_menu_contextual_youtube_music_adaptativo():
 
     assert any('Mostrar vídeos del canal' in l for l in menu_labels), f"Debe tener vídeos del canal: {menu_labels}"
     assert not any('Canciones del mismo artista' in l for l in menu_labels), f"No debe tener canciones de artista: {menu_labels}"
+    assert not any('Álbumes del mismo artista' in l for l in menu_labels), f"No debe tener álbumes de artista: {menu_labels}"
     frame.Destroy()
     print("  -> Menú contextual adaptativo validado satisfactoriamente.")
 

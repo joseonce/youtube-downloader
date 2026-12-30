@@ -78,7 +78,14 @@ class MainPlaybackMixin:
                 return
 
             if video_sel.get('is_playlist'):
-                self.ejecutar_busqueda_playlist_videos(video_sel['url'])
+                if video_sel.get('is_album') or video_sel.get('tipo_item') == 'album':
+                    self.ejecutar_busqueda_album_canciones(
+                        video_sel.get('album_id') or video_sel['url'],
+                        album_title=video_sel.get('title', ''),
+                        artist_name=video_sel.get('artist', '')
+                    )
+                else:
+                    self.ejecutar_busqueda_playlist_videos(video_sel['url'], video_sel.get('title', ''))
                 return
 
             videos_to_play = [video_sel]

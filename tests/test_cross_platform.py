@@ -387,3 +387,115 @@ def test_macos_accessibility_never_launches_voiceover():
         accessibility._initialized = prev_init
         accessibility._speaker = prev_spk
         accessibility._modo_locuciones = prev_modo
+
+
+def test_buscar_albumes_artista_youtube_music_y_delegacion_playlist():
+    import json
+    from downloader import YouTubeDownloader
+
+    dl = YouTubeDownloader()
+
+    artist_page = {
+        'header': {
+            'musicImmersiveHeaderRenderer': {
+                'title': {'runs': [{'text': 'Ismael Serrano'}]}
+            }
+        },
+        'contents': {
+            'singleColumnBrowseResultsRenderer': {
+                'tabs': [{
+                    'tabRenderer': {
+                        'content': {
+                            'sectionListRenderer': {
+                                'contents': [{
+                                    'musicCarouselShelfRenderer': {
+                                        'header': {
+                                            'musicCarouselShelfBasicHeaderRenderer': {
+                                                'title': {'runs': [{'text': 'Álbumes'}]},
+                                                'moreContentButton': {
+                                                    'buttonRenderer': {
+                                                        'navigationEndpoint': {
+                                                            'browseEndpoint': {
+                                                                'browseId': 'MPADUCnHmjmWw3Ry79pgIsBiKtfA',
+                                                                'params': 'ggMIegYIARoCAQI%3D',
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        'contents': []
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }]
+            }
+        }
+    }
+
+    albums_grid = {
+        'contents': {
+            'singleColumnBrowseResultsRenderer': {
+                'tabs': [{
+                    'tabRenderer': {
+                        'content': {
+                            'sectionListRenderer': {
+                                'contents': [{
+                                    'gridRenderer': {
+                                        'items': [
+                                            {
+                                                'musicTwoRowItemRenderer': {
+                                                    'title': {'runs': [{'text': 'Ismael Serrano. Sinfónico'}]},
+                                                    'subtitle': {'runs': [{'text': 'Álbum'}, {'text': ' • '}, {'text': '2024'}]},
+                                                    'navigationEndpoint': {'browseEndpoint': {'browseId': 'MPREb_zoCGxWcfuQK'}}
+                                                }
+                                            },
+                                            {
+                                                'musicTwoRowItemRenderer': {
+                                                    'title': {'runs': [{'text': 'La Canción de Nuestra Vida'}]},
+                                                    'subtitle': {'runs': [{'text': 'Álbum'}, {'text': ' • '}, {'text': '2023'}]},
+                                                    'navigationEndpoint': {'browseEndpoint': {'browseId': 'MPREb_LnUvGvlP7X5'}}
+                                                }
+                                            },
+                                        ]
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }]
+            }
+        }
+    }
+
+    def fake_urlopen(req, timeout=12):
+        body = json.loads(req.data.decode('utf-8'))
+        bid = body.get('browseId', '')
+        resp = MagicMock()
+        resp.__enter__.return_value = resp
+        if bid == 'UCnHmjmWw3Ry79pgIsBiKtfA':
+            resp.read.return_value = json.dumps(artist_page).encode('utf-8')
+        elif bid == 'MPADUCnHmjmWw3Ry79pgIsBiKtfA':
+            resp.read.return_value = json.dumps(albums_grid).encode('utf-8')
+        else:
+            resp.read.return_value = b'{}'
+        return resp
+
+    with patch('downloader_search._urlopen', side_effect=fake_urlopen):
+        albums = dl.buscar_albumes_artista('Ismael Serrano - Topic', artist_id='UCnHmjmWw3Ry79pgIsBiKtfA')
+        assert len(albums) == 2
+        assert albums[0]['title'] == 'Ismael Serrano. Sinfónico'
+        assert albums[0]['album_id'] == 'MPREb_zoCGxWcfuQK'
+        assert albums[0]['url'] == 'https://music.youtube.com/browse/MPREb_zoCGxWcfuQK'
+        assert albums[0]['is_album'] is True and albums[0]['is_playlist'] is True and albums[0]['is_music'] is True
+        assert albums[0]['year'] == '2024' and albums[0]['timestamp'] is not None
+        assert dl.last_total_results == 2
+        assert dl.last_has_more_results is False
+
+    # Verificar que buscar_playlist_videos delega URLs de álbum de YouTube Music a buscar_album_canciones
+    with patch.object(dl, 'buscar_album_canciones', return_value=[{'id': 't1', 'title': 'Track 1'}]) as mock_alb:
+        tracks = dl.buscar_playlist_videos('https://music.youtube.com/browse/MPREb_zoCGxWcfuQK', max_results=50)
+        assert mock_alb.called
+        assert tracks == [{'id': 't1', 'title': 'Track 1'}]

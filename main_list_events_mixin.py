@@ -389,7 +389,13 @@ class MainListEventsMixin:
 
                 elif video and video.get('is_playlist'):
 
-                    self.ejecutar_busqueda_playlist_videos(video['url'], video.get('title', ''))
+                    if video.get('is_album') or video.get('tipo_item') == 'album':
+
+                        self.ejecutar_busqueda_album_canciones(video.get('album_id') or video['url'], album_title=video.get('title', ''), artist_name=video.get('artist', ''))
+
+                    else:
+
+                        self.ejecutar_busqueda_playlist_videos(video['url'], video.get('title', ''))
 
                 else:
 
@@ -513,7 +519,13 @@ class MainListEventsMixin:
 
             elif video and video.get('is_playlist'):
 
-                self.ejecutar_busqueda_playlist_videos(video['url'], video.get('title', ''))
+                if video.get('is_album') or video.get('tipo_item') == 'album':
+
+                    self.ejecutar_busqueda_album_canciones(video.get('album_id') or video['url'], album_title=video.get('title', ''), artist_name=video.get('artist', ''))
+
+                else:
+
+                    self.ejecutar_busqueda_playlist_videos(video['url'], video.get('title', ''))
 
             else:
 
@@ -651,7 +663,13 @@ class MainListEventsMixin:
 
         elif video.get('is_playlist'):
 
-            self.ejecutar_busqueda_playlist_videos(video['url'], video.get('title', ''))
+            if video.get('is_album') or video.get('tipo_item') == 'album':
+
+                self.ejecutar_busqueda_album_canciones(video.get('album_id') or video['url'], album_title=video.get('title', ''), artist_name=video.get('artist', ''))
+
+            else:
+
+                self.ejecutar_busqueda_playlist_videos(video['url'], video.get('title', ''))
 
         else:
 
@@ -944,63 +962,97 @@ class MainListEventsMixin:
 
         elif video and video.get('is_playlist'):
 
-            item_dl = menu.Append(wx.ID_ANY, "&Descargar todos los vídeos de esta lista\tCtrl+D")
+            is_music_album = bool(
+                video.get('is_album') or
+                video.get('tipo_item') == 'album' or
+                'music.youtube.com/browse/MPREb_' in str(video.get('url', ''))
+            )
 
-            item_open_pl = menu.Append(wx.ID_ANY, "&Ver vídeos de esta lista de reproducción")
-
-            item_add_q = menu.Append(wx.ID_ANY, "A&ñadir vídeos de esta lista a la cola de reproducción\tCtrl+Q")
-
-            self.Bind(wx.EVT_MENU, self.agregar_a_cola_reproduccion, item_add_q)
-
-            if num_cola > 0:
-
-                item_play_q = menu.Append(wx.ID_ANY, "Reproducir &cola de reproducción\tCtrl+Shift+Q")
-
-                item_ver_q = menu.Append(wx.ID_ANY, "Ver &cola de reproducción...\tCtrl+J")
-
-                self.Bind(wx.EVT_MENU, self.reproducir_cola, item_play_q)
-
-                self.Bind(wx.EVT_MENU, self.mostrar_dialogo_cola, item_ver_q)
-
-            item_desc = menu.Append(wx.ID_ANY, "&Descripción de la lista")
-
-            item_copy = menu.Append(wx.ID_ANY, "&Copiar enlace de la lista\tCtrl+C")
-
-            item_canal_pls = menu.Append(wx.ID_ANY, "&Mostrar listas de reproducción del canal al que pertenece")
-
-            item_canal_vids = menu.Append(wx.ID_ANY, "&Mostrar vídeos del canal al que pertenece")
-
-            item_canal_copy = menu.Append(wx.ID_ANY, "Copiar &URL del canal al que pertenece")
-
-            item_fav = menu.Append(wx.ID_ANY, fav_label)
-
-            self.Bind(wx.EVT_MENU, self.on_btn_descargar, item_dl)
-
-            self.Bind(wx.EVT_MENU, lambda e, v=video: self.ejecutar_busqueda_playlist_videos(v['url'], v.get('title', '')), item_open_pl)
-
-
-
-            self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_descripcion(v), item_desc)
-
-            self.Bind(wx.EVT_MENU, self.on_copiar_enlace, item_copy)
-
-            self.Bind(wx.EVT_MENU, lambda e: self.mostrar_listas_del_canal_seleccionado(video), item_canal_pls)
-
-            self.Bind(wx.EVT_MENU, lambda e: self.mostrar_videos_del_canal_seleccionado(video), item_canal_vids)
-
-            self.Bind(wx.EVT_MENU, lambda e: self.copiar_url_del_canal_seleccionado(video), item_canal_copy)
-
-            if is_fav:
-
-                self.Bind(wx.EVT_MENU, self.eliminar_favorito_seleccion, item_fav)
-
+            if is_music_album:
+                item_dl = menu.Append(wx.ID_ANY, "&Descargar todas las canciones de este álbum\tCtrl+D")
+                item_open_alb = menu.Append(wx.ID_ANY, "&Ver canciones de este álbum")
+                item_add_q = menu.Append(wx.ID_ANY, "A&ñadir canciones de este álbum a la cola de reproducción\tCtrl+Q")
+                self.Bind(wx.EVT_MENU, self.agregar_a_cola_reproduccion, item_add_q)
+                if num_cola > 0:
+                    item_play_q = menu.Append(wx.ID_ANY, "Reproducir &cola de reproducción\tCtrl+Shift+Q")
+                    item_ver_q = menu.Append(wx.ID_ANY, "Ver &cola de reproducción...\tCtrl+J")
+                    self.Bind(wx.EVT_MENU, self.reproducir_cola, item_play_q)
+                    self.Bind(wx.EVT_MENU, self.mostrar_dialogo_cola, item_ver_q)
+                item_desc = menu.Append(wx.ID_ANY, "&Información del álbum...")
+                item_copy = menu.Append(wx.ID_ANY, "&Copiar enlace del álbum\tCtrl+C")
+                item_mismo_artista = menu.Append(wx.ID_ANY, "&Canciones del mismo artista")
+                item_albumes_artista = menu.Append(wx.ID_ANY, "Ál&bumes del mismo artista")
+                item_fav = menu.Append(wx.ID_ANY, fav_label)
+                self.Bind(wx.EVT_MENU, self.on_btn_descargar, item_dl)
+                self.Bind(wx.EVT_MENU, lambda e, v=video: self.ejecutar_busqueda_album_canciones(v.get('album_id') or v.get('url', ''), album_title=v.get('title', ''), artist_name=v.get('artist', '')), item_open_alb)
+                self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_descripcion(v), item_desc)
+                self.Bind(wx.EVT_MENU, self.on_copiar_enlace, item_copy)
+                self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_canciones_mismo_artista(v), item_mismo_artista)
+                self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_albumes_mismo_artista(v), item_albumes_artista)
+                if is_fav:
+                    self.Bind(wx.EVT_MENU, self.eliminar_favorito_seleccion, item_fav)
+                else:
+                    self.Bind(wx.EVT_MENU, self.toggle_favorito_seleccion, item_fav)
+                self._agregar_submenu_cambiar_lista(menu, video)
+                menu.AppendSeparator()
             else:
+                item_dl = menu.Append(wx.ID_ANY, "&Descargar todos los vídeos de esta lista\tCtrl+D")
 
-                self.Bind(wx.EVT_MENU, self.toggle_favorito_seleccion, item_fav)
+                item_open_pl = menu.Append(wx.ID_ANY, "&Ver vídeos de esta lista de reproducción")
 
-            self._agregar_submenu_cambiar_lista(menu, video)
+                item_add_q = menu.Append(wx.ID_ANY, "A&ñadir vídeos de esta lista a la cola de reproducción\tCtrl+Q")
 
-            menu.AppendSeparator()
+                self.Bind(wx.EVT_MENU, self.agregar_a_cola_reproduccion, item_add_q)
+
+                if num_cola > 0:
+
+                    item_play_q = menu.Append(wx.ID_ANY, "Reproducir &cola de reproducción\tCtrl+Shift+Q")
+
+                    item_ver_q = menu.Append(wx.ID_ANY, "Ver &cola de reproducción...\tCtrl+J")
+
+                    self.Bind(wx.EVT_MENU, self.reproducir_cola, item_play_q)
+
+                    self.Bind(wx.EVT_MENU, self.mostrar_dialogo_cola, item_ver_q)
+
+                item_desc = menu.Append(wx.ID_ANY, "&Descripción de la lista")
+
+                item_copy = menu.Append(wx.ID_ANY, "&Copiar enlace de la lista\tCtrl+C")
+
+                item_canal_pls = menu.Append(wx.ID_ANY, "&Mostrar listas de reproducción del canal al que pertenece")
+
+                item_canal_vids = menu.Append(wx.ID_ANY, "&Mostrar vídeos del canal al que pertenece")
+
+                item_canal_copy = menu.Append(wx.ID_ANY, "Copiar &URL del canal al que pertenece")
+
+                item_fav = menu.Append(wx.ID_ANY, fav_label)
+
+                self.Bind(wx.EVT_MENU, self.on_btn_descargar, item_dl)
+
+                self.Bind(wx.EVT_MENU, lambda e, v=video: self.ejecutar_busqueda_playlist_videos(v['url'], v.get('title', '')), item_open_pl)
+
+
+
+                self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_descripcion(v), item_desc)
+
+                self.Bind(wx.EVT_MENU, self.on_copiar_enlace, item_copy)
+
+                self.Bind(wx.EVT_MENU, lambda e: self.mostrar_listas_del_canal_seleccionado(video), item_canal_pls)
+
+                self.Bind(wx.EVT_MENU, lambda e: self.mostrar_videos_del_canal_seleccionado(video), item_canal_vids)
+
+                self.Bind(wx.EVT_MENU, lambda e: self.copiar_url_del_canal_seleccionado(video), item_canal_copy)
+
+                if is_fav:
+
+                    self.Bind(wx.EVT_MENU, self.eliminar_favorito_seleccion, item_fav)
+
+                else:
+
+                    self.Bind(wx.EVT_MENU, self.toggle_favorito_seleccion, item_fav)
+
+                self._agregar_submenu_cambiar_lista(menu, video)
+
+                menu.AppendSeparator()
 
         elif video:
             is_music_item = (
@@ -1036,6 +1088,7 @@ class MainListEventsMixin:
                 item_fav = menu.Append(wx.ID_ANY, fav_label)
                 item_copy = menu.Append(wx.ID_ANY, "&Copiar enlace al portapapeles\tCtrl+C")
                 item_mismo_artista = menu.Append(wx.ID_ANY, "&Canciones del mismo artista")
+                item_albumes_artista = menu.Append(wx.ID_ANY, "Ál&bumes del mismo artista")
                 item_mismo_album = menu.Append(wx.ID_ANY, "Canciones del mismo &álbum")
                 item_copy_artista = menu.Append(wx.ID_ANY, "Copiar &enlace del artista")
 
@@ -1052,6 +1105,7 @@ class MainListEventsMixin:
                 self._agregar_submenu_cambiar_lista(menu, video)
                 self.Bind(wx.EVT_MENU, self.on_copiar_enlace, item_copy)
                 self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_canciones_mismo_artista(v), item_mismo_artista)
+                self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_albumes_mismo_artista(v), item_albumes_artista)
                 self.Bind(wx.EVT_MENU, lambda e, v=video: self.mostrar_canciones_mismo_album(v), item_mismo_album)
                 self.Bind(wx.EVT_MENU, lambda e, v=video: self.copiar_url_del_canal_seleccionado(v), item_copy_artista)
                 self._agregar_opcion_youtube_music_favorito(menu, video, is_fav)
@@ -1258,6 +1312,33 @@ class MainListEventsMixin:
         self.is_searching = False
         self.set_modo_boton_buscar('buscar')
         self.txt_busqueda.SetValue(artista_limpio)
+        self.ejecutar_busqueda()
+
+    def mostrar_albumes_mismo_artista(self, video=None):
+        if video is None:
+            video = self._get_selected_video()
+        if not video:
+            return
+        artista = video.get('artist') or video.get('channel', '')
+        artista_limpio = re.sub(r'\s*-\s*(Topic|Tema)$', '', str(artista)).strip()
+        if not artista_limpio:
+            artista_limpio = video.get('title', '')
+        artist_id = video.get('artist_id', '')
+
+        if hasattr(self, 'choice_tipo_busqueda'):
+            self.choice_tipo_busqueda.SetSelection(3)
+            if hasattr(self, 'on_tipo_busqueda_changed'):
+                self.on_tipo_busqueda_changed()
+        if hasattr(self, 'resultados') and self.resultados:
+            self._pending_nav_state = self._capturar_estado_navegacion()
+        self.is_searching = False
+        self.set_modo_boton_buscar('buscar')
+
+        if hasattr(self, 'ejecutar_busqueda_artista_albumes'):
+            self.ejecutar_busqueda_artista_albumes(artista_limpio, artist_id=artist_id)
+            return
+
+        self.txt_busqueda.SetValue(f"{artista_limpio} álbumes".strip())
         self.ejecutar_busqueda()
 
     def mostrar_canciones_mismo_album(self, video=None):
