@@ -732,6 +732,12 @@ class PlayerControlsMixin:
             return
         self._cleanup_done = True
 
+        if hasattr(self, '_release_active_proxy_streams'):
+            try:
+                self._release_active_proxy_streams()
+            except Exception:
+                pass
+
         if hasattr(self, 'timer') and self.timer.IsRunning():
             self.timer.Stop()
 

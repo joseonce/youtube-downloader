@@ -1080,9 +1080,9 @@ def test_mpv_cache_readahead_en_creacion():
         p = ui_mpv.create_mpv_player(wid=None, hwdec='auto', audio_device='', ytdl=False)
         assert p is not None
         assert captured.get('cache') == 'yes'
-        assert int(captured.get('demuxer_readahead_secs', 0)) >= 300
-        assert captured.get('demuxer_max_bytes') == '150MiB'
-        assert captured.get('demuxer_max_back_bytes') == '50MiB'
+        assert int(captured.get('demuxer_readahead_secs', 0)) >= 600
+        assert captured.get('demuxer_max_bytes') == '200MiB'
+        assert captured.get('demuxer_max_back_bytes') == '60MiB'
         assert captured.get('cache_pause_initial') == 'no'
         assert captured.get('force_seekable') == 'yes'
     print("  -> Caché en segundo plano de MPV validada con éxito.")

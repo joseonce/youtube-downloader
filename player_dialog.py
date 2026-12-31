@@ -13,6 +13,7 @@ import accessibility
 import sound_manager
 from config_manager import cargar_configuracion, guardar_configuracion
 from streaming import obtener_url_streaming, obtener_audio_acompanante, invalidar_cache_streaming, precargar_stream_en_segundo_plano
+from stream_proxy import register_proxied_stream, unregister_proxied_stream
 from media_utils import formatear_duracion, formatear_visitas, limpiar_extension_titulo
 from ui_mpv import get_mpv_module, init_mpv_env, create_mpv_player, log_playback, resolve_mpv_audio_device
 from player_controls_mixin import PlayerControlsMixin, MPVPlayerCompatFacade
@@ -103,6 +104,7 @@ class VideoPreviewDialog(PlayerControlsMixin, wx.Frame):
         self._prefetching_urls = set()
         self._prefetch_triggered = False
         self._prefetch_timer = None
+        self._active_proxy_tokens = []
 
         self.mpv_player = None
         if parent and hasattr(parent, 'active_preview_dialog'):
@@ -459,6 +461,7 @@ class VideoPreviewDialog(PlayerControlsMixin, wx.Frame):
             self.mpv_player.stop()
         except Exception:
             pass
+        self._release_active_proxy_streams()
 
         self.lbl_status.SetLabel("Obteniendo flujo multimedia...")
 
@@ -553,6 +556,15 @@ class VideoPreviewDialog(PlayerControlsMixin, wx.Frame):
         except Exception as e:
             log_playback(f"Error al configurar filtros de audio en MPV: {e}", level="WARNING")
 
+    def _release_active_proxy_streams(self):
+        tokens = list(getattr(self, '_active_proxy_tokens', []) or [])
+        self._active_proxy_tokens = []
+        for tok in tokens:
+            try:
+                unregister_proxied_stream(tok)
+            except Exception:
+                pass
+
     def _start_mpv_playback(self, stream_url):
         if getattr(self, '_is_closing', False) or not self.mpv_player:
             return
@@ -561,6 +573,7 @@ class VideoPreviewDialog(PlayerControlsMixin, wx.Frame):
             self._on_play_error("URL de transmisión no disponible.")
             return
         try:
+            self._release_active_proxy_streams()
             self._current_stream_url = stream_url
             if not self.show_video:
                 try:
@@ -586,16 +599,27 @@ class VideoPreviewDialog(PlayerControlsMixin, wx.Frame):
             vol = float(self.slider_vol.GetValue())
             extra_audio = obtener_audio_acompanante(stream_url) if self.show_video else None
             is_webpage = ('youtube.com/watch' in stream_url or 'youtu.be/' in stream_url)
+
+            # Enrutar flujos directos de googlevideo.com por el proxy local Range con precarga en segundo plano
+            play_url, tok_main = register_proxied_stream(stream_url, start_prefetch=True)
+            if tok_main:
+                self._active_proxy_tokens.append(tok_main)
+            play_extra_audio = None
+            if extra_audio:
+                play_extra_audio, tok_aud = register_proxied_stream(extra_audio, start_prefetch=True)
+                if tok_aud:
+                    self._active_proxy_tokens.append(tok_aud)
+
             try:
                 self.mpv_player['ytdl'] = bool(is_webpage)
             except Exception:
                 pass
             try:
-                self.mpv_player['audio-files'] = [extra_audio] if extra_audio else []
+                self.mpv_player['audio-files'] = [play_extra_audio] if play_extra_audio else []
             except Exception as e_aud:
                 log_playback(f"_start_mpv_playback error configurando audio-files: {e_aud}", level="WARNING")
-            log_playback(f"_start_mpv_playback: Invocando play() con stream_url='{stream_url[:120]}...', extra_audio={bool(extra_audio)}, ytdl={is_webpage}, vid={getattr(self.mpv_player, 'vid', None)}, vol={vol}")
-            self.mpv_player.play(stream_url)
+            log_playback(f"_start_mpv_playback: Invocando play() con stream_url='{stream_url[:120]}...', proxied={bool(tok_main)}, extra_audio={bool(extra_audio)}, ytdl={is_webpage}, vid={getattr(self.mpv_player, 'vid', None)}, vol={vol}")
+            self.mpv_player.play(play_url)
             try:
                 self.mpv_player.pause = False
                 self.mpv_player.volume = vol

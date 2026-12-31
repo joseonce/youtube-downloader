@@ -4,6 +4,16 @@ Todas las novedades, mejoras y correcciones notables de este proyecto quedan doc
 
 ---
 
+## [1.6.19] - 2026-12-31
+
+### Mejorado
+- **Precarga real en segundo plano y avance instantáneo en vídeos muy largos (Windows y macOS)**:
+  - Añadido un proxy HTTP local por bloques `Range` de 1 MiB (`stream_proxy.py`) con 3 hilos paralelos de precarga anticipada (hasta 48 MiB adelantados y caché LRU acotada de 96 MiB por stream) que evita el throttling de ~25 KB/s de `googlevideo.com` en descargas HTTP continuas.
+  - Integrado en el reproductor (`player_dialog.py`, `player_controls_mixin.py`) tanto para modo solo audio como para flujos duales de vídeo y audio, con liberación automática de memoria al cambiar de pista o cerrar.
+  - Ampliada la caché de MPV (`ui_mpv.py`: 200 MiB hacia delante / 60 MiB hacia atrás / 600 s de readahead), permitiendo avanzar minutos enteros en vídeos de varias horas sin pausas ni esperas.
+
+---
+
 ## [1.6.18] - 2026-12-30
 
 ### Añadido

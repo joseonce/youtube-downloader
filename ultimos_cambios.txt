@@ -1,4 +1,20 @@
 ========================================================================
+DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.19)
+Fecha: 31 de Diciembre de 2026
+========================================================================
+
+MEJORAS EN LA VERSIÓN 1.6.19:
+
+1. Avance fluido y búfer real en segundo plano para vídeos muy largos:
+   - Nuevo proxy local de streaming por bloques Range (1 MiB) con precarga
+     continua en segundo plano (3 hilos paralelos, hasta 48 MiB por
+     delante) que evita la limitación de velocidad de YouTube en
+     reproducciones largas.
+   - Búfer interno de MPV ampliado (200 MiB / 10 minutos) para avanzar y
+     retroceder con las flechas al instante, tanto en solo audio como en
+     vídeo.
+
+========================================================================
 DESCARGADOR DE YOUTUBE - ÚLTIMOS CAMBIOS Y NOVEDADES (v1.6.18)
 Fecha: 30 de Diciembre de 2026
 ========================================================================

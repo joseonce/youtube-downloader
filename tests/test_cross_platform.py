@@ -499,3 +499,88 @@ def test_buscar_albumes_artista_youtube_music_y_delegacion_playlist():
         tracks = dl.buscar_playlist_videos('https://music.youtube.com/browse/MPREb_zoCGxWcfuQK', max_results=50)
         assert mock_alb.called
         assert tracks == [{'id': 't1', 'title': 'Track 1'}]
+
+
+def test_local_stream_proxy_range_and_background_prefetch():
+    import time
+    import urllib.request
+    import stream_proxy
+
+    # URLs no-googlevideo o HLS no se envuelven en el proxy
+    assert stream_proxy.should_proxy_url("https://rr1---sn-test.googlevideo.com/videoplayback?clen=4096") is True
+    assert stream_proxy.should_proxy_url("https://manifest.googlevideo.com/api/manifest/hls_playlist/x.m3u8") is False
+    assert stream_proxy.should_proxy_url("https://www.youtube.com/watch?v=abc") is False
+    u_same, tok_none = stream_proxy.register_proxied_stream("https://manifest.googlevideo.com/api/manifest/hls_playlist/x.m3u8")
+    assert tok_none is None and u_same.endswith(".m3u8")
+
+    # Simular un archivo remoto de 100 KiB servido por bloques Range de 16 KiB
+    payload = bytes((i % 251) for i in range(100 * 1024))
+    range_calls = []
+
+    class FakeResp:
+        def __init__(self, start, end):
+            self.status = 206
+            self._data = payload[start:end + 1]
+            self._pos = 0
+            self.headers = {
+                "Content-Type": "audio/webm",
+                "Content-Range": f"bytes {start}-{end}/{len(payload)}",
+                "Content-Length": str(len(self._data)),
+            }
+
+        def read(self, n=-1):
+            if n is None or n < 0:
+                chunk = self._data[self._pos:]
+                self._pos = len(self._data)
+                return chunk
+            chunk = self._data[self._pos:self._pos + n]
+            self._pos += len(chunk)
+            return chunk
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=15, urlopen_fn=None):
+        rh = req.get_header("Range") or ""
+        m = __import__("re").match(r"bytes=(\d+)-(\d+)", rh)
+        s, e = int(m.group(1)), int(m.group(2))
+        range_calls.append((s, e))
+        return FakeResp(s, e)
+
+    remote_url = f"https://rr1---sn-test.googlevideo.com/videoplayback?clen={len(payload)}"
+    with patch("stream_proxy.CHUNK_SIZE", 16 * 1024), \
+         patch("stream_proxy.PREFETCH_AHEAD_CHUNKS", 4), \
+         patch("stream_proxy.urlopen_with_ssl", side_effect=fake_urlopen):
+        local_url, tok = stream_proxy.register_proxied_stream(remote_url, start_prefetch=True)
+        assert tok is not None and local_url.startswith("http://127.0.0.1:")
+        try:
+            # Esperar brevemente a que los hilos de fondo precarguen bloques
+            deadline = time.time() + 3.0
+            while time.time() < deadline:
+                st = stream_proxy.get_proxied_stream_stats(tok)
+                if st and st["cached_chunks"] >= 3:
+                    break
+                time.sleep(0.05)
+
+            st = stream_proxy.get_proxied_stream_stats(tok)
+            assert st["total_size"] == len(payload)
+            assert st["cached_chunks"] >= 3, f"Debe precargar bloques en segundo plano: {st}"
+
+            # Leer un rango parcial (HTTP 206) que cruza límite de bloque
+            req = urllib.request.Request(local_url, headers={"Range": "bytes=10000-40000"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                assert resp.status == 206
+                got = resp.read()
+                assert got == payload[10000:40001]
+
+            # Leer un rango al final (simular lectura de Cues/moov)
+            req_tail = urllib.request.Request(local_url, headers={"Range": f"bytes={len(payload) - 1024}-{len(payload) - 1}"})
+            with urllib.request.urlopen(req_tail, timeout=5) as resp_t:
+                assert resp_t.status == 206
+                assert resp_t.read() == payload[-1024:]
+        finally:
+            stream_proxy.unregister_proxied_stream(tok)
+            assert stream_proxy.get_proxied_stream_stats(tok) is None
